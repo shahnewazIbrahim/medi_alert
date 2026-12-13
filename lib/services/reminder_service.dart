@@ -24,6 +24,8 @@ class ReminderService with ChangeNotifier {
     int? notificationId,
     int? hour,
     int? minute,
+    String? type,
+    String? meal,
   }) async {
     await _db
         .collection('users')
@@ -37,6 +39,8 @@ class ReminderService with ChangeNotifier {
       'notification_id': notificationId,
       'hour': hour,
       'minute': minute,
+      'type': type, // tablet | capsule | syrup | injection | drops
+      'meal': meal, // before | after | with | any
       'created_at': FieldValue.serverTimestamp(),
     });
   }

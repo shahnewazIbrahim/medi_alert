@@ -1,124 +1,48 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
-import '../services/reminder_service.dart';
 import '../services/notification_service.dart';
-
+import '../services/reminder_service.dart';
+import '../theme/app_theme.dart';
+import 'add_medicine_screen.dart';
 import 'history_screen.dart';
+import 'settings_screen.dart';
 
-// 🔹 এক জায়গায় গ্রেডিয়েন্ট ডিফাইন
-// const LinearGradient _appGradient = LinearGradient(
-//   colors: [Color(0xFF0D47A1), Color(0xFF42A5F5)],
-//   begin: Alignment.topCenter,
-//   end: Alignment.bottomCenter,
-// );
+enum DoseStatus { taken, due, missed, upcoming, oneTime }
 
-// এক জায়গায় গ্রেডিয়েন্ট ডিফাইন
-const LinearGradient _appGradient = LinearGradient(
-  colors: [Color(0xFF0D47A1), Color(0xFF42A5F5)],
-  begin: Alignment.topCenter,
-  end: Alignment.bottomCenter,
-);
+/// A reminder as shown on the home screen, with today's status worked out.
+class _DoseItem {
+  final String docId;
+  final Map<String, dynamic> data;
+  final String name;
+  final String dose;
+  final String time;
+  final bool isDaily;
+  final int? notificationId;
+  final (int, int)? hourMinute;
+  final DoseStatus status;
+  final DateTime? dueToday;
 
-// গ্রেডিয়েন্ট টেক্সট
-class GradientText extends StatelessWidget {
-  final String text;
-  final TextStyle? style;
-  final Gradient gradient;
-  const GradientText(this.text, {super.key, this.style, required this.gradient});
+  _DoseItem({
+    required this.docId,
+    required this.data,
+    required this.name,
+    required this.dose,
+    required this.time,
+    required this.isDaily,
+    required this.notificationId,
+    required this.hourMinute,
+    required this.status,
+    required this.dueToday,
+  });
 
-  @override
-  Widget build(BuildContext context) {
-    return ShaderMask(
-      shaderCallback: (bounds) => gradient.createShader(Offset.zero & bounds.size),
-      blendMode: BlendMode.srcIn,
-      child: Text(text, style: style ?? const TextStyle(fontWeight: FontWeight.w600)),
-    );
-  }
-}
-
-// গ্রেডিয়েন্ট আইকন
-class GradientIcon extends StatelessWidget {
-  final IconData icon;
-  final double size;
-  final Gradient gradient;
-  const GradientIcon(this.icon, {super.key, this.size = 24, required this.gradient});
-
-  @override
-  Widget build(BuildContext context) {
-    return ShaderMask(
-      shaderCallback: (bounds) => gradient.createShader(Offset.zero & Size(size, size)),
-      blendMode: BlendMode.srcIn,
-      child: Icon(icon, size: size, color: Colors.white),
-    );
-  }
-}
-
-// গ্রেডিয়েন্ট বাটন (ডায়ালগের Save হিসেবে ব্যবহার করব)
-class GradientButton extends StatelessWidget {
-  final VoidCallback onPressed;
-  final String label;
-  const GradientButton({super.key, required this.onPressed, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-      child: Ink(
-        decoration: const BoxDecoration(
-          gradient: _appGradient,
-          borderRadius: BorderRadius.all(Radius.circular(8)),
-        ),
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-
-
-// 🔹 গ্রেডিয়েন্ট FAB (bottom-right), ripple সহ
-class GradientFab extends StatelessWidget {
-  final VoidCallback onPressed;
-  const GradientFab({super.key, required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      elevation: 6,
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: _appGradient,
-        ),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onPressed,
-          child: const SizedBox(
-            width: 56,
-            height: 56,
-            child: Center(
-              child: Icon(Icons.add, color: Colors.white),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  int get minutesOfDay =>
+      hourMinute == null ? 24 * 60 : hourMinute!.$1 * 60 + hourMinute!.$2;
 }
 
 class HomeScreen extends StatefulWidget {
@@ -129,17 +53,29 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  ReminderService? _reminderService; // nullable guard
+  // After this long past its time, an untaken dose counts as missed.
+  static const _dueWindow = Duration(minutes: 60);
+
+  ReminderService? _reminderService;
   StreamSubscription<QuerySnapshot>? _logSub;
+  Timer? _clock;
   final Set<int> _takenNids = {};
   final Set<String> _takenNames = {};
+  final Set<String> _dismissedIds = {};
+
+  @override
+  void initState() {
+    super.initState();
+    // Statuses like "due" and "missed" depend on the clock.
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final auth = context.read<AuthService>();
-    final uid = auth.userId;
-
+    final uid = context.read<AuthService>().userId;
     _reminderService = (uid != null) ? ReminderService(userId: uid) : null;
 
     _logSub?.cancel();
@@ -169,12 +105,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ..addAll(names);
       });
     });
-    // didChangeDependencies পরে নিজেই rebuild হয়—setState প্রয়োজন নেই
   }
 
   @override
   void dispose() {
     _logSub?.cancel();
+    _clock?.cancel();
     super.dispose();
   }
 
@@ -183,632 +119,744 @@ class _HomeScreenState extends State<HomeScreen> {
     return _takenNames.contains(name);
   }
 
-  Future<void> _openAddReminderDialogV2() async {
+  _DoseItem _toItem(QueryDocumentSnapshot doc, DateTime now) {
+    final data = doc.data() as Map<String, dynamic>? ?? {};
+    final name = (data['name'] ?? '') as String;
+    final nid = data['notification_id'] as int?;
+    final isDaily = data['repeat'] == 'daily';
+    final hm = AdherenceStats.readTime(data);
+
+    DateTime? due;
+    DoseStatus status;
+    if (!isDaily || hm == null) {
+      status = DoseStatus.oneTime;
+    } else {
+      due = DateTime(now.year, now.month, now.day, hm.$1, hm.$2);
+      if (_isTakenToday(name, nid)) {
+        status = DoseStatus.taken;
+      } else if (due.isAfter(now)) {
+        status = DoseStatus.upcoming;
+      } else if (now.difference(due) <= _dueWindow) {
+        status = DoseStatus.due;
+      } else {
+        status = DoseStatus.missed;
+      }
+    }
+
+    return _DoseItem(
+      docId: doc.id,
+      data: data,
+      name: name,
+      dose: (data['dose'] ?? '') as String,
+      time: (data['time'] ?? '') as String,
+      isDaily: isDaily,
+      notificationId: nid,
+      hourMinute: hm,
+      status: status,
+      dueToday: due,
+    );
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  Future<void> _openAddReminderDialog() async {
     if (_reminderService == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please sign in first')),
       );
       return;
     }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AddMedicineScreen(service: _reminderService!),
+      ),
+    );
+  }
 
-    final nameController = TextEditingController();
-    final doseController = TextEditingController();
+  void _markTaken(_DoseItem item) {
+    if (item.status == DoseStatus.upcoming) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Not time yet. You can mark ${item.name} after ${item.time}')),
+      );
+      return;
+    }
+    if (_isTakenToday(item.name, item.notificationId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${item.name} is already marked as taken today')),
+      );
+      return;
+    }
+    _reminderService!
+        .logDose(
+          name: item.name,
+          dose: item.dose,
+          notificationId: item.notificationId ?? 0,
+        )
+        .catchError((e) => debugPrint('Dose log failed: $e'));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${item.name} marked as taken')),
+    );
+  }
 
-    DateTime? selectedDate;
-    TimeOfDay? selectedTime;
-    bool isDaily = true;
-
-    // await showDialog(
-    //   context: context,
-    //   builder: (_) => StatefulBuilder(
-    //     builder: (context, setState) => AlertDialog(
-    //       title: const Text("Add Medicine Reminder"),
-    //       content: SingleChildScrollView(
-    //         child: Column(
-    //           mainAxisSize: MainAxisSize.min,
-    //           children: [
-    //             TextField(
-    //               controller: nameController,
-    //               decoration: const InputDecoration(
-    //                 labelText: "Medicine Name",
-    //                 border: OutlineInputBorder(),
-    //                 prefixIcon: Icon(Icons.medication),
-    //               ),
-    //             ),
-    //             const SizedBox(height: 12),
-    //             TextField(
-    //               controller: doseController,
-    //               keyboardType: TextInputType.text,
-    //               decoration: const InputDecoration(
-    //                 labelText: "Dose / Notes",
-    //                 border: OutlineInputBorder(),
-    //                 prefixIcon: Icon(Icons.description),
-    //               ),
-    //             ),
-    //             const SizedBox(height: 12),
-    //
-    //             // Date picker
-    //             InkWell(
-    //               onTap: () async {
-    //                 final now = DateTime.now();
-    //                 final picked = await showDatePicker(
-    //                   context: context,
-    //                   initialDate: now,
-    //                   firstDate: now,
-    //                   lastDate: DateTime(now.year + 5),
-    //                 );
-    //                 if (picked != null) {
-    //                   setState(() => selectedDate = picked);
-    //                 }
-    //               },
-    //               child: InputDecorator(
-    //                 decoration: const InputDecoration(
-    //                   labelText: "Select Date",
-    //                   border: OutlineInputBorder(),
-    //                   prefixIcon: Icon(Icons.calendar_today),
-    //                 ),
-    //                 child: Align(
-    //                   alignment: Alignment.centerLeft,
-    //                   child: Text(
-    //                     selectedDate == null
-    //                         ? "Tap to pick a date"
-    //                         : "${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}",
-    //                   ),
-    //                 ),
-    //               ),
-    //             ),
-    //             const SizedBox(height: 12),
-    //
-    //             // Time picker
-    //             InkWell(
-    //               onTap: () async {
-    //                 final picked = await showTimePicker(
-    //                   context: context,
-    //                   initialTime: TimeOfDay.now(),
-    //                 );
-    //                 if (picked != null) {
-    //                   setState(() => selectedTime = picked);
-    //                 }
-    //               },
-    //               child: InputDecorator(
-    //                 decoration: const InputDecoration(
-    //                   labelText: "Select Time",
-    //                   border: OutlineInputBorder(),
-    //                   prefixIcon: Icon(Icons.access_time),
-    //                 ),
-    //                 child: Align(
-    //                   alignment: Alignment.centerLeft,
-    //                   child: Text(
-    //                     selectedTime == null
-    //                         ? "Tap to pick a time"
-    //                         : selectedTime!.format(context),
-    //                   ),
-    //                 ),
-    //               ),
-    //             ),
-    //           ],
-    //         ),
-    //       ),
-    //       actions: [
-    //         TextButton(
-    //           onPressed: () => Navigator.of(context).pop(),
-    //           child: const Text("Cancel"),
-    //         ),
-    //         FilledButton.icon(
-    //           icon: const Icon(Icons.save),
-    //           label: const Text("Save"),
-    //           onPressed: () async {
-    //             final name = nameController.text.trim();
-    //             final dose = doseController.text.trim();
-    //
-    //             if (name.isEmpty || dose.isEmpty || selectedDate == null || selectedTime == null) {
-    //               ScaffoldMessenger.of(context).showSnackBar(
-    //                 const SnackBar(content: Text('Please fill all fields (name, dose, date & time)')),
-    //               );
-    //               return;
-    //             }
-    //
-    //             // Combine date + time → local DateTime
-    //             final scheduled = DateTime(
-    //               selectedDate!.year,
-    //               selectedDate!.month,
-    //               selectedDate!.day,
-    //               selectedTime!.hour,
-    //               selectedTime!.minute,
-    //             );
-    //
-    //             if (!scheduled.isAfter(DateTime.now())) {
-    //               ScaffoldMessenger.of(context).showSnackBar(
-    //                 const SnackBar(content: Text('Pick a future date & time')),
-    //               );
-    //               return;
-    //             }
-    //
-    //             try {
-    //               // Firestore display time (string)
-    //               await _reminderService!.addReminder(
-    //                 name,
-    //                 dose,
-    //                 selectedTime!.format(context),
-    //               );
-    //
-    //               // Local notification (one-off, exact)
-    //               final id = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    //               await NotificationService.scheduleOneOff(
-    //                 id: id,
-    //                 title: 'Medicine Reminder',
-    //                 body: '$name - $dose',
-    //                 scheduledLocalDateTime: scheduled,
-    //               );
-    //
-    //               if (mounted) Navigator.of(context).pop();
-    //               ScaffoldMessenger.of(context).showSnackBar(
-    //                 const SnackBar(content: Text('Reminder scheduled')),
-    //               );
-    //             } catch (e) {
-    //               ScaffoldMessenger.of(context).showSnackBar(
-    //                 SnackBar(content: Text('Failed to schedule: $e')),
-    //               );
-    //             }
-    //           },
-    //         ),
-    //       ],
-    //     ),
-    //   ),
-    // );
-    await showDialog(
+  Future<bool> _confirmDelete(_DoseItem item) async {
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: GradientText(
-            "Add Medicine Reminder",
-            gradient: _appGradient,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete reminder?'),
+        content: Text('${item.name} will be removed and its alarm cancelled.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: "Medicine Name",
-                    border: const OutlineInputBorder(),
-                    prefixIcon: const GradientIcon(Icons.medication, gradient: _appGradient),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: doseController,
-                  keyboardType: TextInputType.text,
-                  decoration: InputDecoration(
-                    labelText: "Dose / Notes",
-                    border: const OutlineInputBorder(),
-                    prefixIcon: const GradientIcon(Icons.description, gradient: _appGradient),
-                  ),
-                ),
-                const SizedBox(height: 12),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.missed),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
 
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(
-                        value: true,
-                        icon: Icon(Icons.repeat),
-                        label: Text('Every day'),
+  Future<void> _delete(_DoseItem item) async {
+    setState(() => _dismissedIds.add(item.docId));
+    if (item.notificationId != null) {
+      await NotificationService.cancel(item.notificationId!);
+    }
+    _reminderService!
+        .deleteReminder(item.docId)
+        .catchError((e) => debugPrint('Firestore delete failed: $e'));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${item.name} deleted')),
+      );
+    }
+  }
+
+  // ------------------------------------------------------------------ build
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthService>();
+
+    if (auth.currentUser == null || _reminderService == null) {
+      return const Scaffold(body: Center(child: Text('Please sign in')));
+    }
+
+    return Scaffold(
+      body: StreamBuilder<QuerySnapshot>(
+        stream: _reminderService!.getReminders(),
+        builder: (context, snapshot) {
+          final now = DateTime.now();
+          final items = (snapshot.data?.docs ?? [])
+              .where((d) => !_dismissedIds.contains(d.id))
+              .map((d) => _toItem(d, now))
+              .toList()
+            ..sort((a, b) => a.minutesOfDay.compareTo(b.minutesOfDay));
+
+          final daily = items.where((i) => i.status != DoseStatus.oneTime);
+          final takenCount =
+              daily.where((i) => i.status == DoseStatus.taken).length;
+
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: _Header(
+                  email: auth.currentUser!.email ?? '',
+                  now: now,
+                  taken: takenCount,
+                  total: daily.length,
+                  onHistory: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                  ),
+                  onSettings: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                  ),
+                ),
+              ),
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (items.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EmptyState(onAdd: _openAddReminderDialog),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                  sliver: SliverList.list(children: _buildBody(items, now)),
+                ),
+            ],
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openAddReminderDialog,
+        icon: const Icon(Icons.add),
+        label: const Text('Add medicine'),
+      ),
+    );
+  }
+
+  List<Widget> _buildBody(List<_DoseItem> items, DateTime now) {
+    final widgets = <Widget>[];
+
+    final next = items
+        .where((i) => i.status == DoseStatus.due || i.status == DoseStatus.upcoming)
+        .firstOrNull;
+    final hasDaily = items.any((i) => i.status != DoseStatus.oneTime);
+
+    if (next != null) {
+      widgets.add(_NextDoseCard(item: next, now: now, onTake: () => _markTaken(next)));
+      widgets.add(const SizedBox(height: 16));
+    } else if (hasDaily &&
+        items.every((i) => i.status == DoseStatus.taken || i.status == DoseStatus.oneTime)) {
+      widgets.add(const _AllDoneCard());
+      widgets.add(const SizedBox(height: 16));
+    }
+
+    widgets.add(AdherenceCard(service: _reminderService!));
+
+    const sections = [
+      ('Morning', Icons.wb_twilight, 5, 12),
+      ('Afternoon', Icons.wb_sunny_outlined, 12, 17),
+      ('Evening', Icons.wb_cloudy_outlined, 17, 21),
+      ('Night', Icons.nightlight_outlined, 21, 29),
+    ];
+
+    for (final (title, icon, from, to) in sections) {
+      final inSection = items.where((i) {
+        if (i.hourMinute == null) return false;
+        // Night wraps past midnight: 21:00 to 04:59.
+        final h = i.hourMinute!.$1 < 5 ? i.hourMinute!.$1 + 24 : i.hourMinute!.$1;
+        return h >= from && h < to;
+      }).toList();
+      if (inSection.isEmpty) continue;
+      widgets.add(_SectionTitle(title: title, icon: icon));
+      widgets.addAll(inSection.map(_buildItem));
+    }
+
+    final untimed = items.where((i) => i.hourMinute == null).toList();
+    if (untimed.isNotEmpty) {
+      widgets.add(const _SectionTitle(title: 'Other', icon: Icons.schedule));
+      widgets.addAll(untimed.map(_buildItem));
+    }
+
+    widgets.add(Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Text(
+        'Swipe a medicine left to delete it',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.outline,
+            ),
+      ),
+    ));
+
+    return widgets;
+  }
+
+  Widget _buildItem(_DoseItem item) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Dismissible(
+        key: ValueKey(item.docId),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (_) => _confirmDelete(item),
+        onDismissed: (_) => _delete(item),
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.only(right: 24),
+          decoration: BoxDecoration(
+            color: AppColors.missed,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: const Icon(Icons.delete_outline, color: Colors.white),
+        ),
+        child: _DoseCard(item: item, onTake: () => _markTaken(item)),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ widgets
+
+class _Header extends StatelessWidget {
+  final String email;
+  final DateTime now;
+  final int taken;
+  final int total;
+  final VoidCallback onHistory;
+  final VoidCallback onSettings;
+
+  const _Header({
+    required this.email,
+    required this.now,
+    required this.taken,
+    required this.total,
+    required this.onHistory,
+    required this.onSettings,
+  });
+
+  String get _greeting {
+    final h = now.hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  String get _name {
+    final part = email.split('@').first;
+    if (part.isEmpty) return '';
+    return part[0].toUpperCase() + part.substring(1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final progress = total == 0 ? 0.0 : taken / total;
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: AppColors.headerGradient,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 8, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'MediAlert',
+                      style: text.titleMedium?.copyWith(
+                        color: Colors.white70,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.5,
                       ),
-                      ButtonSegment(
-                        value: false,
-                        icon: Icon(Icons.looks_one),
-                        label: Text('Once'),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'History',
+                    color: Colors.white,
+                    icon: const Icon(Icons.history),
+                    onPressed: onHistory,
+                  ),
+                  IconButton(
+                    tooltip: 'Settings',
+                    color: Colors.white,
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: onSettings,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _name.isEmpty ? '$_greeting 👋' : '$_greeting, $_name 👋',
+                            style: text.headlineSmall?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            DateFormat('EEEE, d MMMM').format(now),
+                            style: text.bodyLarge?.copyWith(color: Colors.white70),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            total == 0
+                                ? 'No daily medicines yet'
+                                : '$taken of $total taken today',
+                            style: text.titleMedium?.copyWith(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: 76,
+                      height: 76,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CircularProgressIndicator(
+                            value: progress,
+                            strokeWidth: 7,
+                            strokeCap: StrokeCap.round,
+                            color: Colors.white,
+                            backgroundColor: Colors.white24,
+                          ),
+                          Center(
+                            child: Text(
+                              '${(progress * 100).round()}%',
+                              style: text.titleMedium?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NextDoseCard extends StatelessWidget {
+  final _DoseItem item;
+  final DateTime now;
+  final VoidCallback onTake;
+
+  const _NextDoseCard({required this.item, required this.now, required this.onTake});
+
+  String get _whenText {
+    final due = item.dueToday!;
+    if (!due.isAfter(now)) return 'Due now';
+    final diff = due.difference(now);
+    final h = diff.inHours;
+    final m = diff.inMinutes % 60;
+    if (h == 0) return 'In ${diff.inMinutes} min';
+    return m == 0 ? 'In $h h' : 'In $h h $m min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final isDue = item.status == DoseStatus.due;
+
+    return Card(
+      color: scheme.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'UP NEXT',
+                    style: text.labelMedium?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      letterSpacing: 1.2,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    item.name,
+                    style: text.titleLarge?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${item.dose}  •  ${item.time}',
+                    style: text.bodyMedium?.copyWith(color: scheme.onPrimaryContainer),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(
+                        isDue ? Icons.notifications_active : Icons.schedule,
+                        size: 18,
+                        color: isDue ? AppColors.due : scheme.onPrimaryContainer,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _whenText,
+                        style: text.labelLarge?.copyWith(
+                          color: isDue ? AppColors.due : scheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ],
-                    selected: {isDaily},
-                    onSelectionChanged: (v) => setState(() => isDaily = v.first),
                   ),
-                ),
-                const SizedBox(height: 12),
-
-                // Date picker (only for one-time reminders)
-                if (!isDaily) ...[
-                InkWell(
-                  onTap: () async {
-                    final now = DateTime.now();
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: now,
-                      firstDate: now,
-                      lastDate: DateTime(now.year + 5),
-                    );
-                    if (picked != null) {
-                      setState(() => selectedDate = picked);
-                    }
-                  },
-                  child: InputDecorator(
-                    decoration: InputDecoration(
-                      labelText: "Select Date",
-                      border: const OutlineInputBorder(),
-                      prefixIcon: const GradientIcon(Icons.calendar_today, gradient: _appGradient),
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        selectedDate == null
-                            ? "Tap to pick a date"
-                            : "${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}",
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
                 ],
+              ),
+            ),
+            if (isDue)
+              FilledButton.icon(
+                onPressed: onTake,
+                icon: const Icon(Icons.check),
+                label: const Text('Take'),
+              )
+            else
+              Icon(Icons.medication, size: 48, color: scheme.primary),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-                // Time picker
-                InkWell(
-                  onTap: () async {
-                    final picked = await showTimePicker(
-                      context: context,
-                      initialTime: TimeOfDay.now(),
-                    );
-                    if (picked != null) {
-                      setState(() => selectedTime = picked);
-                    }
-                  },
-                  child: InputDecorator(
-                    decoration: InputDecoration(
-                      labelText: "Select Time",
-                      border: const OutlineInputBorder(),
-                      prefixIcon: const GradientIcon(Icons.access_time, gradient: _appGradient),
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        selectedTime == null
-                            ? "Tap to pick a time"
-                            : selectedTime!.format(context),
-                      ),
+class _AllDoneCard extends StatelessWidget {
+  const _AllDoneCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Card(
+      color: AppColors.taken.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            const Text('🎉', style: TextStyle(fontSize: 32)),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'All done for today',
+                    style: text.titleMedium?.copyWith(
+                      color: AppColors.taken,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text("Cancel"),
-            ),
-
-            // 🔹 গ্রেডিয়েন্ট Save বাটন
-            GradientButton(
-              label: "Save",
-              onPressed: () async {
-                final name = nameController.text.trim();
-                final dose = doseController.text.trim();
-
-                if (name.isEmpty ||
-                    dose.isEmpty ||
-                    selectedTime == null ||
-                    (!isDaily && selectedDate == null)) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Please fill all fields (name, dose, date & time)')),
-                  );
-                  return;
-                }
-
-                DateTime? scheduled;
-                if (!isDaily) {
-                  scheduled = DateTime(
-                    selectedDate!.year,
-                    selectedDate!.month,
-                    selectedDate!.day,
-                    selectedTime!.hour,
-                    selectedTime!.minute,
-                  );
-                  if (!scheduled.isAfter(DateTime.now())) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Pick a future date & time')),
-                    );
-                    return;
-                  }
-                }
-
-                try {
-                  // Local notification first: it works without internet.
-                  final id = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-                  if (isDaily) {
-                    await NotificationService.scheduleDaily(
-                      id: id,
-                      uid: _reminderService!.userId,
-                      medName: name,
-                      dose: dose,
-                      hour: selectedTime!.hour,
-                      minute: selectedTime!.minute,
-                    );
-                  } else {
-                    await NotificationService.scheduleOneOff(
-                      id: id,
-                      uid: _reminderService!.userId,
-                      medName: name,
-                      dose: dose,
-                      scheduledLocalDateTime: scheduled!,
-                    );
-                  }
-
-                  // Firestore saves locally right away and syncs when online.
-                  // Not awaited: the future only completes once the server confirms.
-                  _reminderService!
-                      .addReminder(
-                        name,
-                        dose,
-                        selectedTime!.format(context),
-                        repeat: isDaily ? 'daily' : 'once',
-                        notificationId: id,
-                        hour: selectedTime!.hour,
-                        minute: selectedTime!.minute,
-                      )
-                      .catchError((e) => debugPrint('Firestore sync failed: $e'));
-
-                  if (mounted) Navigator.of(context).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Reminder scheduled')),
-                  );
-                } catch (e) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Failed to schedule: $e')),
-                  );
-                }
-              },
+                  const Text('Great job taking every dose.'),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
-
   }
+}
 
-  void _markTaken(
-    String name,
-    String dose,
-    int? notificationId,
-    Map<String, dynamic> reminder,
-  ) {
-    final hm = AdherenceStats.readTime(reminder);
-    if (reminder['repeat'] == 'daily' && hm != null) {
-      final now = DateTime.now();
-      final due = DateTime(now.year, now.month, now.day, hm.$1, hm.$2);
-      if (due.isAfter(now)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Not time yet. You can mark $name after ${reminder['time'] ?? 'its time'}')),
-        );
-        return;
-      }
-    }
-    if (_isTakenToday(name, notificationId)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$name is already marked as taken today')),
-      );
-      return;
-    }
-    _reminderService!
-        .logDose(name: name, dose: dose, notificationId: notificationId ?? 0)
-        .catchError((e) => debugPrint('Dose log failed: $e'));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$name marked as taken')),
-    );
-  }
+class _SectionTitle extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  const _SectionTitle({required this.title, required this.icon});
 
-  Future<void> _confirmDelete(String docId, int? notificationId) async {
-    if (_reminderService == null) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Delete Reminder'),
-        content: const Text('Are you sure you want to delete this reminder?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 20, 4, 10),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: scheme.primary),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
         ],
       ),
     );
-    if (ok == true) {
-      if (notificationId != null) {
-        await NotificationService.cancel(notificationId);
-      }
-      _reminderService!
-          .deleteReminder(docId)
-          .catchError((e) => debugPrint('Firestore delete failed: $e'));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reminder deleted')),
-        );
-      }
-    }
   }
+}
 
-  Future<void> _showAlarmSoundSheet() async {
-    AlarmSound? sound = await NotificationService.currentSound();
-    if (!mounted) return;
+class _DoseCard extends StatelessWidget {
+  final _DoseItem item;
+  final VoidCallback onTake;
+  const _DoseCard({required this.item, required this.onTake});
 
-    await showModalBottomSheet(
-      context: context,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Alarm sound',
-                    style: Theme.of(sheetContext).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.music_note),
-                  title: Text(sound?.title ?? 'No sound found'),
-                  subtitle: const Text('Used for new reminders'),
-                ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  icon: const Icon(Icons.library_music),
-                  label: const Text('Change sound'),
-                  onPressed: () async {
-                    final picked = await NotificationService.pickSound();
-                    if (picked != null) setSheetState(() => sound = picked);
-                  },
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.alarm),
-                  label: const Text('Test alarm now'),
-                  onPressed: NotificationService.showTestAlarm,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+  (String, Color, IconData)? _statusChip(ColorScheme scheme) {
+    switch (item.status) {
+      case DoseStatus.taken:
+        return ('Taken', AppColors.taken, Icons.check_circle);
+      case DoseStatus.due:
+        return ('Due now', AppColors.due, Icons.notifications_active);
+      case DoseStatus.missed:
+        return ('Missed', AppColors.missed, Icons.error_outline);
+      case DoseStatus.upcoming:
+        return ('Upcoming', scheme.outline, Icons.schedule);
+      case DoseStatus.oneTime:
+        return null;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthService>();
-    final user = auth.currentUser;
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final chip = _statusChip(scheme);
+    final accent = chip?.$2 ?? scheme.primary;
+    final canTake =
+        item.status == DoseStatus.due || item.status == DoseStatus.missed || item.status == DoseStatus.oneTime;
 
-    return Scaffold(
-      // 🔹 Gradient AppBar + white text/icons
-      appBar: AppBar(
-        title: const Text('MediAlert'),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        actionsIconTheme: const IconThemeData(color: Colors.white),
-        titleTextStyle: Theme.of(context)
-            .textTheme
-            .titleLarge
-            ?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: _appGradient),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Alarm sound',
-            icon: const Icon(Icons.music_note),
-            onPressed: _showAlarmSoundSheet,
-          ),
-          IconButton(
-            tooltip: 'History',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const HistoryScreen()),
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 5, color: accent),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(MedicineType.iconFor(item.data['type'] as String?), color: accent),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.name,
+                            style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            item.dose,
+                            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _Meta(icon: Icons.access_time, label: item.time),
+                              _Meta(
+                                icon: item.isDaily ? Icons.repeat : Icons.looks_one_outlined,
+                                label: item.isDaily ? 'Every day' : 'Once',
+                              ),
+                              if (chip != null)
+                                _Meta(icon: chip.$3, label: chip.$1, color: chip.$2, bold: true),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (item.status == DoseStatus.taken)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8),
+                        child: Icon(Icons.check_circle, color: AppColors.taken, size: 30),
+                      )
+                    else if (canTake)
+                      IconButton.filledTonal(
+                        tooltip: 'Mark as taken',
+                        onPressed: onTake,
+                        icon: const Icon(Icons.check),
+                      )
+                    else
+                      IconButton(
+                        tooltip: 'Not time yet',
+                        onPressed: onTake,
+                        icon: Icon(Icons.check, color: scheme.outlineVariant),
+                      ),
+                  ],
+                ),
+              ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Meta extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color? color;
+  final bool bold;
+  const _Meta({required this.icon, required this.label, this.color, this.bold = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: c),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: c,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+              ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  final VoidCallback onAdd;
+  const _EmptyState({required this.onAdd});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 110,
+            height: 110,
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.medication_outlined, size: 56, color: scheme.primary),
           ),
-          IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout),
-            onPressed: () async {
-              await auth.signOut();
-            },
+          const SizedBox(height: 20),
+          Text(
+            'No medicines yet',
+            style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Add your first medicine and we will remind you on time, every day.',
+            textAlign: TextAlign.center,
+            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: onAdd,
+            icon: const Icon(Icons.add),
+            label: const Text('Add medicine'),
           ),
         ],
       ),
-
-      body: user == null
-          ? const Center(child: Text('Please sign in'))
-          : (_reminderService == null)
-          ? const Center(child: CircularProgressIndicator())
-          : StreamBuilder<QuerySnapshot>(
-        stream: _reminderService!.getReminders(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return const Center(child: Text('No reminders yet. Tap + to add.'));
-          }
-
-          final docs = snapshot.data!.docs;
-
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
-            itemCount: docs.length + 1,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return AdherenceCard(service: _reminderService!);
-              }
-              final doc = docs[index - 1];
-              final data = doc.data() as Map<String, dynamic>? ?? {};
-
-              final name = (data['name'] ?? '') as String;
-              final dose = (data['dose'] ?? '') as String;
-              final time = (data['time'] ?? '') as String;
-              final isDaily = data['repeat'] == 'daily';
-              final notificationId = data['notification_id'] as int?;
-              final takenToday = _isTakenToday(name, notificationId);
-
-              return Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                child: ListTile(
-                  leading: const GradientIcon(
-                    Icons.medication,
-                    size: 28,
-                    gradient: _appGradient,
-                  ),
-                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('$dose  •  $time${isDaily ? '  •  Every day' : ''}'),
-                      if (takenToday)
-                        const Text(
-                          'Taken today ✓',
-                          style: TextStyle(
-                            color: Colors.green,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                    ],
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: takenToday ? 'Taken today' : 'Mark as taken',
-                        icon: takenToday
-                            ? const Icon(Icons.check_circle, color: Colors.green)
-                            : const GradientIcon(
-                                Icons.check_circle_outline,
-                                size: 24,
-                                gradient: _appGradient,
-                              ),
-                        onPressed: () => _markTaken(name, dose, notificationId, data),
-                      ),
-                      IconButton(
-                        icon: const GradientIcon(
-                          Icons.delete_outline,
-                          size: 24,
-                          gradient: _appGradient,
-                        ),
-                        onPressed: () => _confirmDelete(doc.id, notificationId),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-
-      // 🔹 Gradient FAB (bottom-right, default location)
-      floatingActionButton: (_reminderService == null)
-          ? null
-          : GradientFab(onPressed: _openAddReminderDialogV2),
     );
   }
 }
