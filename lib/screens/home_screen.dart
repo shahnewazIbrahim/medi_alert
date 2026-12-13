@@ -152,6 +152,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     DateTime? selectedDate;
     TimeOfDay? selectedTime;
+    bool isDaily = true;
 
     // await showDialog(
     //   context: context,
@@ -344,7 +345,29 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // Date picker
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(
+                        value: true,
+                        icon: Icon(Icons.repeat),
+                        label: Text('Every day'),
+                      ),
+                      ButtonSegment(
+                        value: false,
+                        icon: Icon(Icons.looks_one),
+                        label: Text('Once'),
+                      ),
+                    ],
+                    selected: {isDaily},
+                    onSelectionChanged: (v) => setState(() => isDaily = v.first),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Date picker (only for one-time reminders)
+                if (!isDaily) ...[
                 InkWell(
                   onTap: () async {
                     final now = DateTime.now();
@@ -375,6 +398,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                ],
 
                 // Time picker
                 InkWell(
@@ -419,43 +443,67 @@ class _HomeScreenState extends State<HomeScreen> {
                 final name = nameController.text.trim();
                 final dose = doseController.text.trim();
 
-                if (name.isEmpty || dose.isEmpty || selectedDate == null || selectedTime == null) {
+                if (name.isEmpty ||
+                    dose.isEmpty ||
+                    selectedTime == null ||
+                    (!isDaily && selectedDate == null)) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Please fill all fields (name, dose, date & time)')),
                   );
                   return;
                 }
 
-                // Combine date + time → local DateTime
-                final scheduled = DateTime(
-                  selectedDate!.year,
-                  selectedDate!.month,
-                  selectedDate!.day,
-                  selectedTime!.hour,
-                  selectedTime!.minute,
-                );
-
-                if (!scheduled.isAfter(DateTime.now())) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Pick a future date & time')),
+                DateTime? scheduled;
+                if (!isDaily) {
+                  scheduled = DateTime(
+                    selectedDate!.year,
+                    selectedDate!.month,
+                    selectedDate!.day,
+                    selectedTime!.hour,
+                    selectedTime!.minute,
                   );
-                  return;
+                  if (!scheduled.isAfter(DateTime.now())) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Pick a future date & time')),
+                    );
+                    return;
+                  }
                 }
 
                 try {
                   // Local notification first: it works without internet.
                   final id = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-                  await NotificationService.scheduleOneOff(
-                    id: id,
-                    title: 'Medicine Reminder',
-                    body: '$name - $dose',
-                    scheduledLocalDateTime: scheduled,
-                  );
+                  if (isDaily) {
+                    await NotificationService.scheduleDaily(
+                      id: id,
+                      uid: _reminderService!.userId,
+                      medName: name,
+                      dose: dose,
+                      hour: selectedTime!.hour,
+                      minute: selectedTime!.minute,
+                    );
+                  } else {
+                    await NotificationService.scheduleOneOff(
+                      id: id,
+                      uid: _reminderService!.userId,
+                      medName: name,
+                      dose: dose,
+                      scheduledLocalDateTime: scheduled!,
+                    );
+                  }
 
                   // Firestore saves locally right away and syncs when online.
                   // Not awaited: the future only completes once the server confirms.
                   _reminderService!
-                      .addReminder(name, dose, selectedTime!.format(context))
+                      .addReminder(
+                        name,
+                        dose,
+                        selectedTime!.format(context),
+                        repeat: isDaily ? 'daily' : 'once',
+                        notificationId: id,
+                        hour: selectedTime!.hour,
+                        minute: selectedTime!.minute,
+                      )
                       .catchError((e) => debugPrint('Firestore sync failed: $e'));
 
                   if (mounted) Navigator.of(context).pop();
@@ -476,7 +524,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   }
 
-  Future<void> _confirmDelete(String docId) async {
+  void _markTaken(String name, String dose, int? notificationId) {
+    _reminderService!
+        .logDose(name: name, dose: dose, notificationId: notificationId ?? 0)
+        .catchError((e) => debugPrint('Dose log failed: $e'));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$name marked as taken')),
+    );
+  }
+
+  Future<void> _confirmDelete(String docId, int? notificationId) async {
     if (_reminderService == null) return;
     final ok = await showDialog<bool>(
       context: context,
@@ -490,6 +547,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (ok == true) {
+      if (notificationId != null) {
+        await NotificationService.cancel(notificationId);
+      }
       _reminderService!
           .deleteReminder(docId)
           .catchError((e) => debugPrint('Firestore delete failed: $e'));
@@ -608,15 +668,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
-            itemCount: docs.length,
+            itemCount: docs.length + 1,
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
-              final doc = docs[index];
+              if (index == 0) {
+                return AdherenceCard(service: _reminderService!);
+              }
+              final doc = docs[index - 1];
               final data = doc.data() as Map<String, dynamic>? ?? {};
 
               final name = (data['name'] ?? '') as String;
               final dose = (data['dose'] ?? '') as String;
               final time = (data['time'] ?? '') as String;
+              final isDaily = data['repeat'] == 'daily';
+              final notificationId = data['notification_id'] as int?;
 
               return Card(
                 elevation: 0,
@@ -628,14 +693,28 @@ class _HomeScreenState extends State<HomeScreen> {
                     gradient: _appGradient,
                   ),
                   title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text('$dose  •  $time'),
-                  trailing: IconButton(
-                    icon: const GradientIcon(
-                      Icons.delete_outline,
-                      size: 24,
-                      gradient: _appGradient,
-                    ),
-                    onPressed: () => _confirmDelete(doc.id),
+                  subtitle: Text('$dose  •  $time${isDaily ? '  •  Every day' : ''}'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Mark as taken',
+                        icon: const GradientIcon(
+                          Icons.check_circle_outline,
+                          size: 24,
+                          gradient: _appGradient,
+                        ),
+                        onPressed: () => _markTaken(name, dose, notificationId),
+                      ),
+                      IconButton(
+                        icon: const GradientIcon(
+                          Icons.delete_outline,
+                          size: 24,
+                          gradient: _appGradient,
+                        ),
+                        onPressed: () => _confirmDelete(doc.id, notificationId),
+                      ),
+                    ],
                   ),
                 ),
               );

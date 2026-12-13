@@ -16,7 +16,15 @@ class ReminderService with ChangeNotifier {
         .snapshots();
   }
 
-  Future<void> addReminder(String name, String dose, String time) async {
+  Future<void> addReminder(
+    String name,
+    String dose,
+    String time, {
+    String repeat = 'once',
+    int? notificationId,
+    int? hour,
+    int? minute,
+  }) async {
     await _db
         .collection('users')
         .doc(userId)
@@ -25,6 +33,10 @@ class ReminderService with ChangeNotifier {
       'name': name,
       'dose': dose,
       'time': time, // e.g. "9:05 AM"
+      'repeat': repeat, // 'once' | 'daily'
+      'notification_id': notificationId,
+      'hour': hour,
+      'minute': minute,
       'created_at': FieldValue.serverTimestamp(),
     });
   }
@@ -36,6 +48,31 @@ class ReminderService with ChangeNotifier {
         .collection('reminders')
         .doc(docId)
         .delete();
+  }
+
+  /// Records that a dose was taken, using the phone's current time so it shows
+  /// up in history immediately, even while offline.
+  Future<void> logDose({
+    required String name,
+    required String dose,
+    required int notificationId,
+  }) {
+    return _db.collection('users').doc(userId).collection('dose_logs').add({
+      'name': name,
+      'dose': dose,
+      'notification_id': notificationId,
+      'taken_at': Timestamp.now(),
+    });
+  }
+
+  Stream<QuerySnapshot> getDoseLogsSince(DateTime from) {
+    return _db
+        .collection('users')
+        .doc(userId)
+        .collection('dose_logs')
+        .where('taken_at', isGreaterThanOrEqualTo: Timestamp.fromDate(from))
+        .orderBy('taken_at', descending: true)
+        .snapshots();
   }
 
   // 🔹 History source: same 'reminders' collection, filtered by created_at
