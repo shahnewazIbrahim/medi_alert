@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -128,6 +130,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   ReminderService? _reminderService; // nullable guard
+  StreamSubscription<QuerySnapshot>? _logSub;
+  final Set<int> _takenNids = {};
+  final Set<String> _takenNames = {};
 
   @override
   void didChangeDependencies() {
@@ -136,7 +141,46 @@ class _HomeScreenState extends State<HomeScreen> {
     final uid = auth.userId;
 
     _reminderService = (uid != null) ? ReminderService(userId: uid) : null;
+
+    _logSub?.cancel();
+    final now = DateTime.now();
+    _logSub = _reminderService
+        ?.getDoseLogsSince(DateTime(now.year, now.month, now.day))
+        .listen((snap) {
+      final nids = <int>{};
+      final names = <String>{};
+      for (final doc in snap.docs) {
+        final data = doc.data() as Map<String, dynamic>;
+        final nid = data['notification_id'];
+        // Logs of reminders saved before ids existed are matched by name.
+        if (nid is int && nid != 0) {
+          nids.add(nid);
+        } else {
+          names.add((data['name'] ?? '') as String);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _takenNids
+          ..clear()
+          ..addAll(nids);
+        _takenNames
+          ..clear()
+          ..addAll(names);
+      });
+    });
     // didChangeDependencies পরে নিজেই rebuild হয়—setState প্রয়োজন নেই
+  }
+
+  @override
+  void dispose() {
+    _logSub?.cancel();
+    super.dispose();
+  }
+
+  bool _isTakenToday(String name, int? notificationId) {
+    if (notificationId != null) return _takenNids.contains(notificationId);
+    return _takenNames.contains(name);
   }
 
   Future<void> _openAddReminderDialogV2() async {
@@ -525,6 +569,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _markTaken(String name, String dose, int? notificationId) {
+    if (_isTakenToday(name, notificationId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$name is already marked as taken today')),
+      );
+      return;
+    }
     _reminderService!
         .logDose(name: name, dose: dose, notificationId: notificationId ?? 0)
         .catchError((e) => debugPrint('Dose log failed: $e'));
@@ -682,6 +732,7 @@ class _HomeScreenState extends State<HomeScreen> {
               final time = (data['time'] ?? '') as String;
               final isDaily = data['repeat'] == 'daily';
               final notificationId = data['notification_id'] as int?;
+              final takenToday = _isTakenToday(name, notificationId);
 
               return Card(
                 elevation: 0,
@@ -693,17 +744,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     gradient: _appGradient,
                   ),
                   title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text('$dose  •  $time${isDaily ? '  •  Every day' : ''}'),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('$dose  •  $time${isDaily ? '  •  Every day' : ''}'),
+                      if (takenToday)
+                        const Text(
+                          'Taken today ✓',
+                          style: TextStyle(
+                            color: Colors.green,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: 'Mark as taken',
-                        icon: const GradientIcon(
-                          Icons.check_circle_outline,
-                          size: 24,
-                          gradient: _appGradient,
-                        ),
+                        tooltip: takenToday ? 'Taken today' : 'Mark as taken',
+                        icon: takenToday
+                            ? const Icon(Icons.check_circle, color: Colors.green)
+                            : const GradientIcon(
+                                Icons.check_circle_outline,
+                                size: 24,
+                                gradient: _appGradient,
+                              ),
                         onPressed: () => _markTaken(name, dose, notificationId),
                       ),
                       IconButton(
