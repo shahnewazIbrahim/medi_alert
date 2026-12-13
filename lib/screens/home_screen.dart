@@ -443,14 +443,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 }
 
                 try {
-                  // Firestore display time (string)
-                  await _reminderService!.addReminder(
-                    name,
-                    dose,
-                    selectedTime!.format(context),
-                  );
-
-                  // Local notification (one-off, exact)
+                  // Local notification first: it works without internet.
                   final id = DateTime.now().millisecondsSinceEpoch ~/ 1000;
                   await NotificationService.scheduleOneOff(
                     id: id,
@@ -458,6 +451,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     body: '$name - $dose',
                     scheduledLocalDateTime: scheduled,
                   );
+
+                  // Firestore saves locally right away and syncs when online.
+                  // Not awaited: the future only completes once the server confirms.
+                  _reminderService!
+                      .addReminder(name, dose, selectedTime!.format(context))
+                      .catchError((e) => debugPrint('Firestore sync failed: $e'));
 
                   if (mounted) Navigator.of(context).pop();
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -491,7 +490,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (ok == true) {
-      await _reminderService!.deleteReminder(docId);
+      _reminderService!
+          .deleteReminder(docId)
+          .catchError((e) => debugPrint('Firestore delete failed: $e'));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Reminder deleted')),
