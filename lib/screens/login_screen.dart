@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:medi_alert/screens/home_screen.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 
@@ -13,6 +12,42 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
+  bool _loading = false;
+  bool _hidePassword = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(
+    Future<String?> Function(String email, String password) action,
+  ) async {
+    final email = emailController.text.trim();
+    final password = passwordController.text.trim();
+
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => _error = 'Please enter your email and password.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    final error = await action(email, password);
+
+    // On success the app switches to the home screen by itself.
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _error = error;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +92,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Email
                     TextField(
                       controller: emailController,
+                      enabled: !_loading,
+                      keyboardType: TextInputType.emailAddress,
                       decoration: InputDecoration(
                         filled: true,
                         fillColor: Colors.grey[100],
@@ -72,17 +109,50 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Password
                     TextField(
                       controller: passwordController,
-                      obscureText: true,
+                      enabled: !_loading,
+                      obscureText: _hidePassword,
+                      onSubmitted: (_) => _submit(auth.signIn),
                       decoration: InputDecoration(
                         filled: true,
                         fillColor: Colors.grey[100],
                         prefixIcon: const Icon(Icons.lock),
+                        suffixIcon: IconButton(
+                          icon: Icon(_hidePassword
+                              ? Icons.visibility
+                              : Icons.visibility_off),
+                          onPressed: () =>
+                              setState(() => _hidePassword = !_hidePassword),
+                        ),
                         labelText: 'Password',
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
                     ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.error_outline, color: Colors.red.shade700),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _error!,
+                                style: TextStyle(color: Colors.red.shade800),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
 
                     // Login button
@@ -96,34 +166,33 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           backgroundColor: const Color(0xFF0D47A1),
                         ),
-                        onPressed: () async {
-                          await auth.signIn(
-                            emailController.text.trim(),
-                            passwordController.text.trim(),
-                          );
-                        },
+                        onPressed: _loading ? null : () => _submit(auth.signIn),
                         // onPressed: () {
                         //   Navigator.push(
                         //     context,
                         //     MaterialPageRoute(builder: (_) => const HomeScreen()),
                         //   );
                         // },
-                        child: const Text(
-                          'Login',
-                          style: TextStyle(fontSize: 16, color: Colors.white),
-                        ),
+                        child: _loading
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Login',
+                                style: TextStyle(fontSize: 16, color: Colors.white),
+                              ),
                       ),
                     ),
                     const SizedBox(height: 10),
 
                     // Register button
                     TextButton(
-                      onPressed: () async {
-                        await auth.register(
-                          emailController.text.trim(),
-                          passwordController.text.trim(),
-                        );
-                      },
+                      onPressed: _loading ? null : () => _submit(auth.register),
                       child: const Text(
                         'Create New Account',
                         style: TextStyle(
