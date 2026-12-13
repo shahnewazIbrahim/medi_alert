@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -193,9 +194,14 @@ class _HomeScreenState extends State<HomeScreen> {
           notificationId: item.notificationId ?? 0,
         )
         .catchError((e) => debugPrint('Dose log failed: $e'));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${item.name} marked as taken')),
-    );
+    _showTakenPop();
+  }
+
+  void _showTakenPop() {
+    HapticFeedback.mediumImpact();
+    final entry = OverlayEntry(builder: (_) => const _TakenPop());
+    Overlay.of(context).insert(entry);
+    Future.delayed(const Duration(milliseconds: 1200), entry.remove);
   }
 
   Future<bool> _confirmDelete(_DoseItem item) async {
@@ -312,14 +318,44 @@ class _HomeScreenState extends State<HomeScreen> {
         .firstOrNull;
     final hasDaily = items.any((i) => i.status != DoseStatus.oneTime);
 
+    Widget? highlight;
     if (next != null) {
-      widgets.add(_NextDoseCard(item: next, now: now, onTake: () => _markTaken(next)));
-      widgets.add(const SizedBox(height: 16));
+      highlight = _NextDoseCard(
+        key: ValueKey('next-${next.docId}'),
+        item: next,
+        now: now,
+        onTake: () => _markTaken(next),
+      );
     } else if (hasDaily &&
         items.every((i) => i.status == DoseStatus.taken || i.status == DoseStatus.oneTime)) {
-      widgets.add(const _AllDoneCard());
-      widgets.add(const SizedBox(height: 16));
+      highlight = const _AllDoneCard(key: ValueKey('all-done'));
     }
+
+    widgets.add(
+      AnimatedSize(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        alignment: Alignment.topCenter,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 400),
+          switchInCurve: Curves.easeOutBack,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween(begin: 0.92, end: 1.0).animate(animation),
+              child: child,
+            ),
+          ),
+          child: highlight == null
+              ? const SizedBox(key: ValueKey('none'), width: double.infinity)
+              : Padding(
+                  key: highlight.key,
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: highlight,
+                ),
+        ),
+      ),
+    );
 
     widgets.add(AdherenceCard(service: _reminderService!));
 
@@ -497,20 +533,30 @@ class _Header extends StatelessWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          CircularProgressIndicator(
-                            value: progress,
-                            strokeWidth: 7,
-                            strokeCap: StrokeCap.round,
-                            color: Colors.white,
-                            backgroundColor: Colors.white24,
-                          ),
-                          Center(
-                            child: Text(
-                              '${(progress * 100).round()}%',
-                              style: text.titleMedium?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(end: progress),
+                            duration: const Duration(milliseconds: 700),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, value, _) => Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CircularProgressIndicator(
+                                  value: value,
+                                  strokeWidth: 7,
+                                  strokeCap: StrokeCap.round,
+                                  color: Colors.white,
+                                  backgroundColor: Colors.white24,
+                                ),
+                                Center(
+                                  child: Text(
+                                    '${(value * 100).round()}%',
+                                    style: text.titleMedium?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -532,7 +578,7 @@ class _NextDoseCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTake;
 
-  const _NextDoseCard({required this.item, required this.now, required this.onTake});
+  const _NextDoseCard({super.key, required this.item, required this.now, required this.onTake});
 
   String get _whenText {
     final due = item.dueToday!;
@@ -618,7 +664,7 @@ class _NextDoseCard extends StatelessWidget {
 }
 
 class _AllDoneCard extends StatelessWidget {
-  const _AllDoneCard();
+  const _AllDoneCard({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -714,13 +760,18 @@ class _DoseCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(width: 5, color: accent),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 400),
+              width: 5,
+              color: accent,
+            ),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
                 child: Row(
                   children: [
-                    Container(
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 400),
                       width: 46,
                       height: 46,
                       decoration: BoxDecoration(
@@ -761,23 +812,32 @@ class _DoseCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (item.status == DoseStatus.taken)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Icon(Icons.check_circle, color: AppColors.taken, size: 30),
-                      )
-                    else if (canTake)
-                      IconButton.filledTonal(
-                        tooltip: 'Mark as taken',
-                        onPressed: onTake,
-                        icon: const Icon(Icons.check),
-                      )
-                    else
-                      IconButton(
-                        tooltip: 'Not time yet',
-                        onPressed: onTake,
-                        icon: Icon(Icons.check, color: scheme.outlineVariant),
-                      ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 500),
+                      switchInCurve: Curves.elasticOut,
+                      switchOutCurve: Curves.easeIn,
+                      transitionBuilder: (child, animation) =>
+                          ScaleTransition(scale: animation, child: child),
+                      child: item.status == DoseStatus.taken
+                          ? const Padding(
+                              key: ValueKey('taken'),
+                              padding: EdgeInsets.symmetric(horizontal: 8),
+                              child: Icon(Icons.check_circle, color: AppColors.taken, size: 30),
+                            )
+                          : canTake
+                              ? IconButton.filledTonal(
+                                  key: const ValueKey('take'),
+                                  tooltip: 'Mark as taken',
+                                  onPressed: onTake,
+                                  icon: const Icon(Icons.check),
+                                )
+                              : IconButton(
+                                  key: const ValueKey('wait'),
+                                  tooltip: 'Not time yet',
+                                  onPressed: onTake,
+                                  icon: Icon(Icons.check, color: scheme.outlineVariant),
+                                ),
+                    ),
                   ],
                 ),
               ),
@@ -856,6 +916,71 @@ class _EmptyState extends StatelessWidget {
             label: const Text('Add medicine'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A green check that pops up in the middle of the screen and fades away.
+class _TakenPop extends StatelessWidget {
+  const _TakenPop();
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Center(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 1100),
+          builder: (context, t, _) {
+            final pop = Curves.elasticOut.transform((t / 0.45).clamp(0.0, 1.0));
+            final fade = t < 0.7 ? 1.0 : 1 - (t - 0.7) / 0.3;
+            final ripple = Curves.easeOut.transform((t / 0.8).clamp(0.0, 1.0));
+
+            return Opacity(
+              opacity: fade.clamp(0.0, 1.0),
+              child: SizedBox(
+                width: 220,
+                height: 220,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 96 + 110 * ripple,
+                      height: 96 + 110 * ripple,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: AppColors.taken.withValues(alpha: 0.5 * (1 - ripple)),
+                          width: 4,
+                        ),
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: pop,
+                      child: Container(
+                        width: 96,
+                        height: 96,
+                        decoration: BoxDecoration(
+                          color: AppColors.taken,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.taken.withValues(alpha: 0.4),
+                              blurRadius: 24,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(Icons.check_rounded, color: Colors.white, size: 60),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
