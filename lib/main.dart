@@ -7,6 +7,7 @@ import 'services/notification_service.dart';
 import 'services/auth_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
+import 'theme/app_theme.dart';
 
 Future<void> _requestNotificationPermission() async {
   // Android 13+ runtime permission
@@ -39,10 +40,9 @@ class MediAlertApp extends StatelessWidget {
           return MaterialApp(
             debugShowCheckedModeBanner: false,
             title: 'MediAlert',
-            theme: ThemeData(
-              colorSchemeSeed: Colors.teal,
-              useMaterial3: true,
-            ),
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
+            themeMode: ThemeMode.system,
             home: auth.currentUser != null
                 ? const HomeScreen()
                 : const LoginScreen(),

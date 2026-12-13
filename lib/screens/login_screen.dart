@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
+import '../theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -57,11 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: Container(
         width: double.infinity,
         decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF0D47A1), Color(0xFF42A5F5)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
+          gradient: AppColors.headerGradient,
         ),
         child: Center(
           child: SingleChildScrollView(
@@ -76,18 +73,33 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.medical_services,
-                        size: 80, color: Color(0xFF0D47A1)),
+                    Container(
+                      width: 84,
+                      height: 84,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.medication,
+                          size: 46, color: Theme.of(context).colorScheme.primary),
+                    ),
                     const SizedBox(height: 16),
                     const Text(
-                      'MediAlert Login',
+                      'MediAlert',
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF0D47A1),
+                        color: AppColors.tealDark,
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Never miss a dose',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
 
                     // Email
                     TextField(
@@ -95,13 +107,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       enabled: !_loading,
                       keyboardType: TextInputType.emailAddress,
                       decoration: InputDecoration(
-                        filled: true,
-                        fillColor: Colors.grey[100],
                         prefixIcon: const Icon(Icons.email),
                         labelText: 'Email',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -113,8 +120,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       obscureText: _hidePassword,
                       onSubmitted: (_) => _submit(auth.signIn),
                       decoration: InputDecoration(
-                        filled: true,
-                        fillColor: Colors.grey[100],
                         prefixIcon: const Icon(Icons.lock),
                         suffixIcon: IconButton(
                           icon: Icon(_hidePassword
@@ -124,9 +129,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               setState(() => _hidePassword = !_hidePassword),
                         ),
                         labelText: 'Password',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
                       ),
                     ),
                     if (_error != null) ...[
@@ -164,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          backgroundColor: const Color(0xFF0D47A1),
+                          backgroundColor: AppColors.seed,
                         ),
                         onPressed: _loading ? null : () => _submit(auth.signIn),
                         // onPressed: () {
@@ -196,7 +198,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: const Text(
                         'Create New Account',
                         style: TextStyle(
-                          color: Color(0xFF0D47A1),
+                          color: AppColors.tealDark,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
