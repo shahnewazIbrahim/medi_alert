@@ -10,16 +10,16 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile)) }
 android {
     namespace = "com.shahnewaz.medi_alert"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
 //    ndkVersion = flutter.ndkVersion
     ndkVersion = "27.0.12077973"
-    compileSdkVersion 35
 
     signingConfigs {
         release {
             keyAlias keystoreProperties['keyAlias']
             keyPassword keystoreProperties['keyPassword']
-            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+            def storePath = keystoreProperties['storeFile']
+            storeFile storePath && new File(storePath).exists() ? file(storePath) : null
             storePassword keystoreProperties['storePassword']
         }
     }

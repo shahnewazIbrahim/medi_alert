@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -8,6 +10,14 @@ class NotificationService {
   FlutterLocalNotificationsPlugin();
 
   static bool _initialized = false;
+
+  // Channel sound can't change after creation, so the alarm uses a new channel id.
+  static const _channelId = 'medialert_alarm_channel';
+  static const _channelName = 'Medicine Alarm';
+  static const _alarmSound =
+      UriAndroidNotificationSound('content://settings/system/alarm_alert');
+  static const _alarmDuration = Duration(minutes: 3);
+  static const _flagInsistent = 4; // Android FLAG_INSISTENT: loop sound until dismissed
 
   static Future<void> init() async {
     if (_initialized) return;
@@ -20,14 +30,19 @@ class NotificationService {
     final androidImpl = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     await androidImpl?.requestNotificationsPermission();
+    await androidImpl?.requestExactAlarmsPermission();
 
-    // High-importance channel
+    await androidImpl?.deleteNotificationChannel('medialert_channel');
     await androidImpl?.createNotificationChannel(
       const AndroidNotificationChannel(
-        'medialert_channel',
-        'MediAlert Notifications',
+        _channelId,
+        _channelName,
         description: 'Medicine reminders',
-        importance: Importance.high,
+        importance: Importance.max,
+        playSound: true,
+        sound: _alarmSound,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        enableVibration: true,
       ),
     );
 
@@ -39,17 +54,23 @@ class NotificationService {
   }
 
   static NotificationDetails _details() {
-    const android = AndroidNotificationDetails(
-      'medialert_channel',
-      'MediAlert Notifications',
+    final android = AndroidNotificationDetails(
+      _channelId,
+      _channelName,
       channelDescription: 'Medicine reminders',
-      importance: Importance.high,
-      priority: Priority.high,
-      category: AndroidNotificationCategory.reminder,
+      importance: Importance.max,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.alarm,
       playSound: true,
+      sound: _alarmSound,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
       enableVibration: true,
+      fullScreenIntent: true,
+      additionalFlags: Int32List.fromList(<int>[_flagInsistent]),
+      timeoutAfter: _alarmDuration.inMilliseconds,
+      autoCancel: true,
     );
-    return const NotificationDetails(android: android);
+    return NotificationDetails(android: android);
   }
 
   /// One-off exact schedule (তারিখ+সময় মিলেই একবার যাবে)
@@ -68,13 +89,19 @@ class NotificationService {
 
     final tzTime = tz.TZDateTime.from(scheduledLocalDateTime, tz.local);
 
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    final canExact = await androidImpl?.canScheduleExactNotifications() ?? true;
+
     await _plugin.zonedSchedule(
       id,
       title,
       body,
       tzTime,
       _details(),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: canExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
       UILocalNotificationDateInterpretation.absoluteTime,
       // 🔑 matchDateTimeComponents ব্যবহার করবো না → one-off

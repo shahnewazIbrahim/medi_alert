@@ -1,3 +1,4 @@
 {
-  "cmake.sourceDirectory": "D:/FlutterProjects/ride_share_app/linux"
+  "cmake.sourceDirectory": "D:/FlutterProjects/ride_share_app/linux",
+  "dart.flutterSdkPath": ".fvm/versions/3.35.7"
 }

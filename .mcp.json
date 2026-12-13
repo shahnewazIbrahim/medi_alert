@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "code-review-graph": {
+      "command": "uvx",
+      "args": [
+        "code-review-graph",
+        "serve"
+      ],
+      "cwd": "/Volumes/500 GB Nvme/flutter-projects/medi_alert",
+      "type": "stdio"
+    }
+  }
+}
