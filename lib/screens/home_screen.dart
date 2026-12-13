@@ -568,7 +568,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
   }
 
-  void _markTaken(String name, String dose, int? notificationId) {
+  void _markTaken(
+    String name,
+    String dose,
+    int? notificationId,
+    Map<String, dynamic> reminder,
+  ) {
+    final hm = AdherenceStats.readTime(reminder);
+    if (reminder['repeat'] == 'daily' && hm != null) {
+      final now = DateTime.now();
+      final due = DateTime(now.year, now.month, now.day, hm.$1, hm.$2);
+      if (due.isAfter(now)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Not time yet. You can mark $name after ${reminder['time'] ?? 'its time'}')),
+        );
+        return;
+      }
+    }
     if (_isTakenToday(name, notificationId)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('$name is already marked as taken today')),
@@ -770,7 +786,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 size: 24,
                                 gradient: _appGradient,
                               ),
-                        onPressed: () => _markTaken(name, dose, notificationId),
+                        onPressed: () => _markTaken(name, dose, notificationId, data),
                       ),
                       IconButton(
                         icon: const GradientIcon(

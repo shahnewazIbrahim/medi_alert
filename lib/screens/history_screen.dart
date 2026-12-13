@@ -299,7 +299,7 @@ class AdherenceStats {
       final nid = data['notification_id'];
       if (data['repeat'] != 'daily' || nid is! int) continue;
 
-      final hm = _readTime(data);
+      final hm = readTime(data);
       if (hm == null) continue;
 
       final ts = data['created_at'];
@@ -364,7 +364,8 @@ class AdherenceStats {
 
   static String _key(int nid, DateTime d) => '$nid|${d.year}-${d.month}-${d.day}';
 
-  static (int, int)? _readTime(Map<String, dynamic> data) {
+  /// Hour and minute of a reminder, or null if they can't be read.
+  static (int, int)? readTime(Map<String, dynamic> data) {
     final h = data['hour'];
     final m = data['minute'];
     if (h is int && m is int) return (h, m);
