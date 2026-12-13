@@ -4,6 +4,11 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id "dev.flutter.flutter-gradle-plugin"
 }
+// Workaround: Flutter's Gradle plugin mis-parses flutter_build.d when the project
+// path contains spaces, so every build after the first one fails. Delete it up front.
+fileTree("${rootProject.buildDir}/app/intermediates/flutter") { include "**/flutter_build.d" }
+        .each { it.delete() }
+
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 if (keystorePropertiesFile.exists()) {
