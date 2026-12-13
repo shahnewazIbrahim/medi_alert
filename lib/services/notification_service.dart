@@ -48,11 +48,11 @@ class NotificationService {
 
   static const _soundChannel = MethodChannel('medi_alert/alarm_sound');
   static const _channelName = 'Medicine Alarm';
-  static const _alarmDuration = Duration(minutes: 3);
+  static const defaultRingMinutes = 3;
+  static const defaultSnoozeMinutes = 10;
   static const _flagInsistent = 4; // Android FLAG_INSISTENT: loop sound until dismissed
   static const _actionTaken = 'taken';
   static const _actionSnooze = 'snooze';
-  static const _snoozeDuration = Duration(minutes: 10);
 
   static Future<void> _initCore() async {
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -89,6 +89,22 @@ class NotificationService {
     return AlarmSound.fromMap(await _soundChannel.invokeMethod('getSound'));
   }
 
+  static Future<int> getSnoozeMinutes() async =>
+      await _soundChannel.invokeMethod<int>(
+          'getInt', {'key': 'snooze_minutes', 'default': defaultSnoozeMinutes}) ??
+      defaultSnoozeMinutes;
+
+  static Future<void> setSnoozeMinutes(int minutes) =>
+      _soundChannel.invokeMethod('setInt', {'key': 'snooze_minutes', 'value': minutes});
+
+  static Future<int> getRingMinutes() async =>
+      await _soundChannel.invokeMethod<int>(
+          'getInt', {'key': 'ring_minutes', 'default': defaultRingMinutes}) ??
+      defaultRingMinutes;
+
+  static Future<void> setRingMinutes(int minutes) =>
+      _soundChannel.invokeMethod('setInt', {'key': 'ring_minutes', 'value': minutes});
+
   /// Opens the system sound picker. Returns null if the user cancels.
   static Future<AlarmSound?> pickSound() async {
     return AlarmSound.fromMap(await _soundChannel.invokeMethod('pickSound'));
@@ -101,6 +117,8 @@ class NotificationService {
     required int notificationId,
     required String channelId,
     required String? soundUri,
+    required int snoozeMinutes,
+    required int ringMinutes,
   }) {
     return jsonEncode({
       'uid': uid,
@@ -109,6 +127,8 @@ class NotificationService {
       'nid': notificationId,
       'channel': channelId,
       'sound': soundUri,
+      'snooze': snoozeMinutes,
+      'ring': ringMinutes,
     });
   }
 
@@ -122,7 +142,14 @@ class NotificationService {
   }) async {
     final sound = await currentSound();
     final channelId = sound?.channelId ?? 'medialert_alarm_default';
-    final details = await _details(channelId, sound?.uri);
+    final snooze = await getSnoozeMinutes();
+    final ring = await getRingMinutes();
+    final details = await _details(
+      channelId,
+      sound?.uri,
+      snoozeMinutes: snooze,
+      ringMinutes: ring,
+    );
     final payload = _buildPayload(
       uid: uid,
       medName: medName,
@@ -130,14 +157,18 @@ class NotificationService {
       notificationId: notificationId,
       channelId: channelId,
       soundUri: sound?.uri,
+      snoozeMinutes: snooze,
+      ringMinutes: ring,
     );
     return (details: details, payload: payload);
   }
 
   static Future<NotificationDetails> _details(
     String channelId,
-    String? soundUri,
-  ) async {
+    String? soundUri, {
+    required int snoozeMinutes,
+    required int ringMinutes,
+  }) async {
     final androidSound =
         soundUri == null ? null : UriAndroidNotificationSound(soundUri);
 
@@ -169,17 +200,17 @@ class NotificationService {
       enableVibration: true,
       fullScreenIntent: true,
       additionalFlags: Int32List.fromList(<int>[_flagInsistent]),
-      timeoutAfter: _alarmDuration.inMilliseconds,
+      timeoutAfter: Duration(minutes: ringMinutes).inMilliseconds,
       autoCancel: true,
-      actions: const [
-        AndroidNotificationAction(
+      actions: [
+        const AndroidNotificationAction(
           _actionTaken,
           'Taken',
           cancelNotification: true,
         ),
         AndroidNotificationAction(
           _actionSnooze,
-          'Snooze 10 min',
+          'Snooze $snoozeMinutes min',
           cancelNotification: true,
         ),
       ],
@@ -275,7 +306,12 @@ class NotificationService {
       0,
       'Test alarm',
       'Tap or swipe to stop',
-      await _details(sound?.channelId ?? 'medialert_alarm_default', sound?.uri),
+      await _details(
+        sound?.channelId ?? 'medialert_alarm_default',
+        sound?.uri,
+        snoozeMinutes: await getSnoozeMinutes(),
+        ringMinutes: await getRingMinutes(),
+      ),
     );
   }
 
@@ -317,6 +353,7 @@ class NotificationService {
   static Future<void> _snooze(Map<String, dynamic> data) async {
     await _initCore();
 
+    final snooze = data['snooze'] as int? ?? defaultSnoozeMinutes;
     final androidImpl = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     final canExact = await androidImpl?.canScheduleExactNotifications() ?? true;
@@ -325,8 +362,13 @@ class NotificationService {
       DateTime.now().millisecondsSinceEpoch ~/ 1000,
       'Medicine Reminder',
       '${data['name']} - ${data['dose']}',
-      tz.TZDateTime.now(tz.local).add(_snoozeDuration),
-      await _details(data['channel'] as String, data['sound'] as String?),
+      tz.TZDateTime.now(tz.local).add(Duration(minutes: snooze)),
+      await _details(
+        data['channel'] as String,
+        data['sound'] as String?,
+        snoozeMinutes: snooze,
+        ringMinutes: data['ring'] as int? ?? defaultRingMinutes,
+      ),
       androidScheduleMode: canExact
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle,

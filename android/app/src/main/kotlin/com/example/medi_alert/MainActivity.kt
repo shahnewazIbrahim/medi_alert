@@ -22,10 +22,24 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "getSound" -> result.success(currentSound())
                     "pickSound" -> openPicker(result)
+                    "getInt" -> {
+                        val key = call.argument<String>("key")!!
+                        val default = call.argument<Int>("default")!!
+                        result.success(settings().getInt(key, default))
+                    }
+                    "setInt" -> {
+                        val key = call.argument<String>("key")!!
+                        val value = call.argument<Int>("value")!!
+                        settings().edit().putInt(key, value).apply()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
     }
+
+    private fun settings() =
+        getSharedPreferences("app_settings", Context.MODE_PRIVATE)
 
     private fun defaultSoundUri(): Uri? {
         val types = intArrayOf(
