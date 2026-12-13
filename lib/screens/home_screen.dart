@@ -6,45 +6,17 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../models/adherence_stats.dart';
+import '../models/dose_item.dart';
+import '../models/medicine_type.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../services/reminder_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/adherence_card.dart';
 import 'add_medicine_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
-
-enum DoseStatus { taken, due, missed, upcoming, oneTime }
-
-/// A reminder as shown on the home screen, with today's status worked out.
-class _DoseItem {
-  final String docId;
-  final Map<String, dynamic> data;
-  final String name;
-  final String dose;
-  final String time;
-  final bool isDaily;
-  final int? notificationId;
-  final (int, int)? hourMinute;
-  final DoseStatus status;
-  final DateTime? dueToday;
-
-  _DoseItem({
-    required this.docId,
-    required this.data,
-    required this.name,
-    required this.dose,
-    required this.time,
-    required this.isDaily,
-    required this.notificationId,
-    required this.hourMinute,
-    required this.status,
-    required this.dueToday,
-  });
-
-  int get minutesOfDay =>
-      hourMinute == null ? 24 * 60 : hourMinute!.$1 * 60 + hourMinute!.$2;
-}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -120,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return _takenNames.contains(name);
   }
 
-  _DoseItem _toItem(QueryDocumentSnapshot doc, DateTime now) {
+  DoseItem _toItem(QueryDocumentSnapshot doc, DateTime now) {
     final data = doc.data() as Map<String, dynamic>? ?? {};
     final name = (data['name'] ?? '') as String;
     final nid = data['notification_id'] as int?;
@@ -144,7 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
 
-    return _DoseItem(
+    return DoseItem(
       docId: doc.id,
       data: data,
       name: name,
@@ -174,7 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _markTaken(_DoseItem item) {
+  void _markTaken(DoseItem item) {
     if (item.status == DoseStatus.upcoming) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Not time yet. You can mark ${item.name} after ${item.time}')),
@@ -204,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> {
     Future.delayed(const Duration(milliseconds: 1200), entry.remove);
   }
 
-  Future<bool> _confirmDelete(_DoseItem item) async {
+  Future<bool> _confirmDelete(DoseItem item) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -226,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return ok == true;
   }
 
-  Future<void> _delete(_DoseItem item) async {
+  Future<void> _delete(DoseItem item) async {
     setState(() => _dismissedIds.add(item.docId));
     if (item.notificationId != null) {
       await NotificationService.cancel(item.notificationId!);
@@ -310,7 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  List<Widget> _buildBody(List<_DoseItem> items, DateTime now) {
+  List<Widget> _buildBody(List<DoseItem> items, DateTime now) {
     final widgets = <Widget>[];
 
     final next = items
@@ -398,7 +370,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return widgets;
   }
 
-  Widget _buildItem(_DoseItem item) {
+  Widget _buildItem(DoseItem item) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Dismissible(
@@ -574,7 +546,7 @@ class _Header extends StatelessWidget {
 }
 
 class _NextDoseCard extends StatelessWidget {
-  final _DoseItem item;
+  final DoseItem item;
   final DateTime now;
   final VoidCallback onTake;
 
@@ -726,7 +698,7 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _DoseCard extends StatelessWidget {
-  final _DoseItem item;
+  final DoseItem item;
   final VoidCallback onTake;
   const _DoseCard({required this.item, required this.onTake});
 
