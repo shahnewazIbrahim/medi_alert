@@ -500,6 +500,52 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _showAlarmSoundSheet() async {
+    AlarmSound? sound = await NotificationService.currentSound();
+    if (!mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Alarm sound',
+                    style: Theme.of(sheetContext).textTheme.titleLarge),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.music_note),
+                  title: Text(sound?.title ?? 'No sound found'),
+                  subtitle: const Text('Used for new reminders'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  icon: const Icon(Icons.library_music),
+                  label: const Text('Change sound'),
+                  onPressed: () async {
+                    final picked = await NotificationService.pickSound();
+                    if (picked != null) setSheetState(() => sound = picked);
+                  },
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.alarm),
+                  label: const Text('Test alarm now'),
+                  onPressed: NotificationService.showTestAlarm,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
@@ -521,6 +567,11 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: const BoxDecoration(gradient: _appGradient),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Alarm sound',
+            icon: const Icon(Icons.music_note),
+            onPressed: _showAlarmSoundSheet,
+          ),
           IconButton(
             tooltip: 'History',
             icon: const Icon(Icons.history),

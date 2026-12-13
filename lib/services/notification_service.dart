@@ -1,8 +1,30 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+
+class AlarmSound {
+  final String uri;
+  final String title;
+  final String channelId;
+
+  const AlarmSound({
+    required this.uri,
+    required this.title,
+    required this.channelId,
+  });
+
+  static AlarmSound? fromMap(Object? data) {
+    if (data is! Map) return null;
+    return AlarmSound(
+      uri: data['uri'] as String,
+      title: data['title'] as String,
+      channelId: data['channelId'] as String,
+    );
+  }
+}
 
 class NotificationService {
   NotificationService._();
@@ -11,11 +33,8 @@ class NotificationService {
 
   static bool _initialized = false;
 
-  // Channel sound can't change after creation, so the alarm uses a new channel id.
-  static const _channelId = 'medialert_alarm_channel';
+  static const _soundChannel = MethodChannel('medi_alert/alarm_sound');
   static const _channelName = 'Medicine Alarm';
-  static const _alarmSound =
-      UriAndroidNotificationSound('content://settings/system/alarm_alert');
   static const _alarmDuration = Duration(minutes: 3);
   static const _flagInsistent = 4; // Android FLAG_INSISTENT: loop sound until dismissed
 
@@ -33,18 +52,6 @@ class NotificationService {
     await androidImpl?.requestExactAlarmsPermission();
 
     await androidImpl?.deleteNotificationChannel('medialert_channel');
-    await androidImpl?.createNotificationChannel(
-      const AndroidNotificationChannel(
-        _channelId,
-        _channelName,
-        description: 'Medicine reminders',
-        importance: Importance.max,
-        playSound: true,
-        sound: _alarmSound,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        enableVibration: true,
-      ),
-    );
 
     // Timezone init — প্লাগিন ছাড়াই সরাসরি Dhaka সেট
     tz.initializeTimeZones();
@@ -53,16 +60,46 @@ class NotificationService {
     _initialized = true;
   }
 
-  static NotificationDetails _details() {
+  /// The saved alarm sound, or the phone's default alarm tone.
+  static Future<AlarmSound?> currentSound() async {
+    return AlarmSound.fromMap(await _soundChannel.invokeMethod('getSound'));
+  }
+
+  /// Opens the system sound picker. Returns null if the user cancels.
+  static Future<AlarmSound?> pickSound() async {
+    return AlarmSound.fromMap(await _soundChannel.invokeMethod('pickSound'));
+  }
+
+  static Future<NotificationDetails> _details() async {
+    final sound = await currentSound();
+    final channelId = sound?.channelId ?? 'medialert_alarm_default';
+    final androidSound =
+        sound == null ? null : UriAndroidNotificationSound(sound.uri);
+
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await androidImpl?.createNotificationChannel(
+      AndroidNotificationChannel(
+        channelId,
+        _channelName,
+        description: 'Medicine reminders',
+        importance: Importance.max,
+        playSound: true,
+        sound: androidSound,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        enableVibration: true,
+      ),
+    );
+
     final android = AndroidNotificationDetails(
-      _channelId,
+      channelId,
       _channelName,
       channelDescription: 'Medicine reminders',
       importance: Importance.max,
       priority: Priority.max,
       category: AndroidNotificationCategory.alarm,
       playSound: true,
-      sound: _alarmSound,
+      sound: androidSound,
       audioAttributesUsage: AudioAttributesUsage.alarm,
       enableVibration: true,
       fullScreenIntent: true,
@@ -98,7 +135,7 @@ class NotificationService {
       title,
       body,
       tzTime,
-      _details(),
+      await _details(),
       androidScheduleMode: canExact
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle,
@@ -106,6 +143,17 @@ class NotificationService {
       UILocalNotificationDateInterpretation.absoluteTime,
       // 🔑 matchDateTimeComponents ব্যবহার করবো না → one-off
       payload: payload,
+    );
+  }
+
+  /// Rings the alarm right away so the user can hear the chosen sound.
+  static Future<void> showTestAlarm() async {
+    await init();
+    await _plugin.show(
+      0,
+      'Test alarm',
+      'Tap or swipe to stop',
+      await _details(),
     );
   }
 
