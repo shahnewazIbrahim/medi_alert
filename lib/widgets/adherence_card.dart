@@ -63,9 +63,8 @@ class _AdherenceCardState extends State<AdherenceCard> {
             : percent >= 50
                 ? AppColors.due
                 : AppColors.missed;
-    final streakText = stats.streak >= _windowDays
-        ? '$_windowDays+'
-        : '${stats.streak}';
+    final streakText =
+        stats.streak >= _windowDays ? '$_windowDays+' : '${stats.streak}';
 
     return Card(
       elevation: 0,
@@ -78,7 +77,8 @@ class _AdherenceCardState extends State<AdherenceCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('This week', style: Theme.of(context).textTheme.labelLarge),
+                  Text('This week',
+                      style: Theme.of(context).textTheme.labelLarge),
                   const SizedBox(height: 4),
                   Text(
                     percent == null ? '--' : '$percent%',

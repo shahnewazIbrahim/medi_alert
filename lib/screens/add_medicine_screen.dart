@@ -63,7 +63,8 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
   }
 
   Future<void> _addCustomTime() async {
-    final picked = await showTimePicker(context: context, initialTime: TimeOfDay.now());
+    final picked =
+        await showTimePicker(context: context, initialTime: TimeOfDay.now());
     if (picked == null) return;
     if (_times.any((t) => _minutes(t) == _minutes(picked))) return;
     _toggleTime(picked);
@@ -91,7 +92,8 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _save() async {
@@ -104,9 +106,11 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
     final scheduledTimes = <TimeOfDay, DateTime>{};
     if (!_isDaily) {
       for (final t in _times) {
-        final at = DateTime(_date!.year, _date!.month, _date!.day, t.hour, t.minute);
+        final at =
+            DateTime(_date!.year, _date!.month, _date!.day, t.hour, t.minute);
         if (!at.isAfter(now)) {
-          return _showError('${t.format(context)} on that date has already passed');
+          return _showError(
+              '${t.format(context)} on that date has already passed');
         }
         scheduledTimes[t] = at;
       }
@@ -329,7 +333,8 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
                         label: label,
                         icon: icon,
                         time: time.format(context),
-                        selected: _times.any((t) => _minutes(t) == _minutes(time)),
+                        selected:
+                            _times.any((t) => _minutes(t) == _minutes(time)),
                         onTap: () => _toggleTime(time),
                       ),
                   ],
@@ -340,8 +345,8 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    for (final t in _times.where(
-                        (t) => !_quickTimes.any((q) => _minutes(q.$3) == _minutes(t))))
+                    for (final t in _times.where((t) =>
+                        !_quickTimes.any((q) => _minutes(q.$3) == _minutes(t))))
                       InputChip(
                         avatar: const Icon(Icons.access_time, size: 18),
                         label: Text(t.format(context)),
@@ -422,7 +427,8 @@ class _TypeTile extends StatelessWidget {
   final MedicineType type;
   final bool selected;
   final VoidCallback onTap;
-  const _TypeTile({required this.type, required this.selected, required this.onTap});
+  const _TypeTile(
+      {required this.type, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -434,7 +440,8 @@ class _TypeTile extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         width: 82,
         decoration: BoxDecoration(
-          color: selected ? scheme.primaryContainer : scheme.surfaceContainerLow,
+          color:
+              selected ? scheme.primaryContainer : scheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected ? scheme.primary : Colors.transparent,
@@ -445,7 +452,8 @@ class _TypeTile extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(type.icon,
-                size: 30, color: selected ? scheme.primary : scheme.onSurfaceVariant),
+                size: 30,
+                color: selected ? scheme.primary : scheme.onSurfaceVariant),
             const SizedBox(height: 6),
             Text(
               type.label,
@@ -504,7 +512,8 @@ class _QuickTimeTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (selected) Icon(Icons.check_circle, size: 20, color: scheme.onPrimary),
+            if (selected)
+              Icon(Icons.check_circle, size: 20, color: scheme.onPrimary),
           ],
         ),
       ),
@@ -562,7 +571,8 @@ class _SummaryCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(dose, style: TextStyle(color: scheme.onPrimaryContainer)),
+                  Text(dose,
+                      style: TextStyle(color: scheme.onPrimaryContainer)),
                   const SizedBox(height: 2),
                   Text(
                     when,

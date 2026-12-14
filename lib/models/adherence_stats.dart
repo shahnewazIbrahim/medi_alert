@@ -69,7 +69,8 @@ class AdherenceStats {
       var done = 0;
 
       for (final r in daily) {
-        final createdDay = DateTime(r.created.year, r.created.month, r.created.day);
+        final createdDay =
+            DateTime(r.created.year, r.created.month, r.created.day);
         if (day.isBefore(createdDay)) continue;
 
         final due = DateTime(day.year, day.month, day.day, r.hour, r.minute);
@@ -106,7 +107,8 @@ class AdherenceStats {
     );
   }
 
-  static String _key(int nid, DateTime d) => '$nid|${d.year}-${d.month}-${d.day}';
+  static String _key(int nid, DateTime d) =>
+      '$nid|${d.year}-${d.month}-${d.day}';
 
   /// Hour and minute of a reminder, or null if they can't be read.
   static (int, int)? readTime(Map<String, dynamic> data) {

@@ -23,9 +23,12 @@ class MedicineType {
 
   static const all = [
     MedicineType('tablet', 'Tablet', Icons.medication, 'tablet', 'tablets'),
-    MedicineType('capsule', 'Capsule', Icons.medication_liquid_outlined, 'capsule', 'capsules'),
-    MedicineType('syrup', 'Syrup', Icons.local_drink_outlined, 'ml', 'ml', step: 5, initialAmount: 5),
-    MedicineType('injection', 'Injection', Icons.vaccines_outlined, 'injection', 'injections'),
+    MedicineType('capsule', 'Capsule', Icons.medication_liquid_outlined,
+        'capsule', 'capsules'),
+    MedicineType('syrup', 'Syrup', Icons.local_drink_outlined, 'ml', 'ml',
+        step: 5, initialAmount: 5),
+    MedicineType('injection', 'Injection', Icons.vaccines_outlined, 'injection',
+        'injections'),
     MedicineType('drops', 'Drops', Icons.water_drop_outlined, 'drop', 'drops'),
   ];
 

@@ -151,7 +151,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           child: Row(
                             children: [
-                              Icon(Icons.error_outline, color: Colors.red.shade700),
+                              Icon(Icons.error_outline,
+                                  color: Colors.red.shade700),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -176,7 +177,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             backgroundColor: AppColors.seed,
                           ),
-                          onPressed: _loading ? null : () => _submit(auth.signIn),
+                          onPressed:
+                              _loading ? null : () => _submit(auth.signIn),
                           child: _loading
                               ? const SizedBox(
                                   height: 20,
@@ -188,7 +190,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                 )
                               : const Text(
                                   'Login',
-                                  style: TextStyle(fontSize: 16, color: Colors.white),
+                                  style: TextStyle(
+                                      fontSize: 16, color: Colors.white),
                                 ),
                         ),
                       ),
@@ -196,7 +199,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       // Register button
                       TextButton(
-                        onPressed: _loading ? null : () => _submit(auth.register),
+                        onPressed:
+                            _loading ? null : () => _submit(auth.register),
                         child: const Text(
                           'Create New Account',
                           style: TextStyle(

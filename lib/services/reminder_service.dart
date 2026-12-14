@@ -27,11 +27,7 @@ class ReminderService with ChangeNotifier {
     String? type,
     String? meal,
   }) async {
-    await _db
-        .collection('users')
-        .doc(userId)
-        .collection('reminders')
-        .add({
+    await _db.collection('users').doc(userId).collection('reminders').add({
       'name': name,
       'dose': dose,
       'time': time, // e.g. "9:05 AM"

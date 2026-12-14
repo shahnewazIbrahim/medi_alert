@@ -13,7 +13,8 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   static const _snoozeOptions = [5, 10, 15, 30];
   static const _ringOptions = [1, 3, 5];
 
@@ -78,7 +79,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Sign out?'),
-        content: const Text('Your reminders stay saved and will be here when you sign in again.'),
+        content: const Text(
+            'Your reminders stay saved and will be here when you sign in again.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -219,8 +221,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               ),
               const SizedBox(height: 10),
               const _Step(number: 1, text: 'Turn on Autostart'),
-              const _Step(number: 2, text: 'Set Battery saver to "No restrictions"'),
-              const _Step(number: 3, text: 'Allow notifications to show on the lock screen'),
+              const _Step(
+                  number: 2, text: 'Set Battery saver to "No restrictions"'),
+              const _Step(
+                  number: 3,
+                  text: 'Allow notifications to show on the lock screen'),
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: openAppSettings,
@@ -344,7 +349,11 @@ class _PermissionTile extends StatelessWidget {
                 : AppColors.due,
       ),
       title: Text(title),
-      subtitle: Text(!known ? 'Checking...' : granted ? 'Allowed' : 'Not allowed'),
+      subtitle: Text(!known
+          ? 'Checking...'
+          : granted
+              ? 'Allowed'
+              : 'Not allowed'),
       trailing: granted || !known
           ? null
           : FilledButton.tonal(onPressed: onFix, child: const Text('Allow')),

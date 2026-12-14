@@ -36,7 +36,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     _service = ReminderService(userId: context.read<AuthService>().userId!);
     _reminders = _service.getReminders();
-    _logs = _service.getDoseLogsSince(_today.subtract(const Duration(days: _windowDays)));
+    _logs = _service
+        .getDoseLogsSince(_today.subtract(const Duration(days: _windowDays)));
   }
 
   DateTime get _oldestMonth {
@@ -94,7 +95,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     stats: stats,
                     hasLogs: (d) => byDay.containsKey(_dayKey(d)),
                     canGoBack: _month.isAfter(_oldestMonth),
-                    canGoForward: _month.isBefore(DateTime(_today.year, _today.month)),
+                    canGoForward:
+                        _month.isBefore(DateTime(_today.year, _today.month)),
                     onPrev: () => _changeMonth(-1),
                     onNext: () => _changeMonth(1),
                     onSelect: (d) => setState(() => _selected = d),
@@ -116,7 +118,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   static String _dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
 
-  Map<String, List<Map<String, dynamic>>> _groupByDay(List<QueryDocumentSnapshot> docs) {
+  Map<String, List<Map<String, dynamic>>> _groupByDay(
+      List<QueryDocumentSnapshot> docs) {
     final map = <String, List<Map<String, dynamic>>>{};
     for (final doc in docs) {
       final data = doc.data() as Map<String, dynamic>;
@@ -155,7 +158,8 @@ class _SummaryRow extends StatelessWidget {
         Expanded(
           child: _StatTile(
             label: 'Streak',
-            value: '${stats.streak >= _windowDays ? '$_windowDays+' : stats.streak} 🔥',
+            value:
+                '${stats.streak >= _windowDays ? '$_windowDays+' : stats.streak} 🔥',
             sub: stats.streak == 1 ? 'day in a row' : 'days in a row',
             color: Theme.of(context).colorScheme.onSurface,
           ),
@@ -221,7 +225,9 @@ class _WeekChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final days = [for (var i = 6; i >= 0; i--) today.subtract(Duration(days: i))];
+    final days = [
+      for (var i = 6; i >= 0; i--) today.subtract(Duration(days: i))
+    ];
     final maxExpected = days
         .map((d) => stats.days[d]?.expected ?? 0)
         .fold<int>(1, (a, b) => b > a ? b : a);
@@ -289,7 +295,8 @@ class _WeekChart extends StatelessWidget {
                           Text(
                             isToday ? 'Today' : DateFormat('E').format(d),
                             style: text.labelSmall?.copyWith(
-                              fontWeight: isToday ? FontWeight.w700 : FontWeight.w400,
+                              fontWeight:
+                                  isToday ? FontWeight.w700 : FontWeight.w400,
                               color: isToday ? scheme.primary : null,
                             ),
                           ),
@@ -355,7 +362,8 @@ class _CalendarCard extends StatelessWidget {
                   child: Text(
                     DateFormat('MMMM yyyy').format(month),
                     textAlign: TextAlign.center,
-                    style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                    style:
+                        text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
                 IconButton(
@@ -370,7 +378,9 @@ class _CalendarCard extends StatelessWidget {
                 for (final d in const ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
                   Expanded(
                     child: Center(
-                      child: Text(d, style: text.labelMedium?.copyWith(color: scheme.outline)),
+                      child: Text(d,
+                          style: text.labelMedium
+                              ?.copyWith(color: scheme.outline)),
                     ),
                   ),
               ],
@@ -380,7 +390,9 @@ class _CalendarCard extends StatelessWidget {
               Row(
                 children: [
                   for (var c = 0; c < 7; c++)
-                    Expanded(child: _cell(context, r * 7 + c - leadingBlanks + 1, daysInMonth)),
+                    Expanded(
+                        child: _cell(context, r * 7 + c - leadingBlanks + 1,
+                            daysInMonth)),
                 ],
               ),
             const SizedBox(height: 12),
@@ -400,7 +412,8 @@ class _CalendarCard extends StatelessWidget {
   }
 
   Widget _cell(BuildContext context, int dayNumber, int daysInMonth) {
-    if (dayNumber < 1 || dayNumber > daysInMonth) return const SizedBox(height: 44);
+    if (dayNumber < 1 || dayNumber > daysInMonth)
+      return const SizedBox(height: 44);
 
     final scheme = Theme.of(context).colorScheme;
     final date = DateTime(month.year, month.month, dayNumber);
@@ -439,8 +452,10 @@ class _CalendarCard extends StatelessWidget {
             child: Text(
               '$dayNumber',
               style: TextStyle(
-                fontWeight: fill != null || isToday ? FontWeight.w700 : FontWeight.w400,
-                color: isFuture ? scheme.outlineVariant : fill ?? scheme.onSurface,
+                fontWeight:
+                    fill != null || isToday ? FontWeight.w700 : FontWeight.w400,
+                color:
+                    isFuture ? scheme.outlineVariant : fill ?? scheme.onSurface,
               ),
             ),
           ),
@@ -477,7 +492,8 @@ class _DayDetails extends StatelessWidget {
   final DayStat? stat;
   final List<Map<String, dynamic>> logs;
 
-  const _DayDetails({required this.day, required this.stat, required this.logs});
+  const _DayDetails(
+      {required this.day, required this.stat, required this.logs});
 
   @override
   Widget build(BuildContext context) {
@@ -501,28 +517,32 @@ class _DayDetails extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   '${stat!.taken} of ${stat!.expected} daily doses taken',
-                  style: text.bodyMedium?.copyWith(color: _statusColor(stat, context)),
+                  style: text.bodyMedium
+                      ?.copyWith(color: _statusColor(stat, context)),
                 ),
               ),
             const SizedBox(height: 12),
             if (sorted.isEmpty)
               Text(
                 'No doses recorded this day',
-                style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                style:
+                    text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
               )
             else
               for (final log in sorted)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  leading: const Icon(Icons.check_circle, color: AppColors.taken),
+                  leading:
+                      const Icon(Icons.check_circle, color: AppColors.taken),
                   title: Text(
                     (log['name'] ?? 'Unknown') as String,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text((log['dose'] ?? '') as String),
                   trailing: Text(
-                    DateFormat('h:mm a').format((log['taken_at'] as Timestamp).toDate()),
+                    DateFormat('h:mm a')
+                        .format((log['taken_at'] as Timestamp).toDate()),
                     style: text.labelLarge,
                   ),
                 ),

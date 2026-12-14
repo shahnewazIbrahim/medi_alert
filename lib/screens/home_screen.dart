@@ -14,6 +14,7 @@ import '../services/notification_service.dart';
 import '../services/reminder_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adherence_card.dart';
+import '../widgets/elastic.dart';
 import 'add_medicine_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
@@ -35,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<int> _takenNids = {};
   final Set<String> _takenNames = {};
   final Set<String> _dismissedIds = {};
+  final ScrollController _scroll = ScrollController();
 
   @override
   void initState() {
@@ -83,6 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _logSub?.cancel();
+    _scroll.dispose();
     _clock?.cancel();
     super.dispose();
   }
@@ -149,13 +152,16 @@ class _HomeScreenState extends State<HomeScreen> {
   void _markTaken(DoseItem item) {
     if (item.status == DoseStatus.upcoming) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Not time yet. You can mark ${item.name} after ${item.time}')),
+        SnackBar(
+            content: Text(
+                'Not time yet. You can mark ${item.name} after ${item.time}')),
       );
       return;
     }
     if (_isTakenToday(item.name, item.notificationId)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${item.name} is already marked as taken today')),
+        SnackBar(
+            content: Text('${item.name} is already marked as taken today')),
       );
       return;
     }
@@ -180,8 +186,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete reminder?'),
-        content: Text('${item.name} will be removed and its alarm cancelled.'),
+        title: const Text('Delete medicine?'),
+        content: Text(
+            '${item.name} (${item.time}) will be removed from your schedule.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -213,6 +220,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _refresh() async {
+    if (mounted) setState(() {});
+    await Future.delayed(const Duration(milliseconds: 700));
+  }
+
   // ------------------------------------------------------------------ build
 
   @override
@@ -238,39 +250,48 @@ class _HomeScreenState extends State<HomeScreen> {
           final takenCount =
               daily.where((i) => i.status == DoseStatus.taken).length;
 
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: _Header(
-                  email: auth.currentUser!.email ?? '',
-                  now: now,
-                  taken: takenCount,
-                  total: daily.length,
-                  onHistory: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const HistoryScreen()),
-                  ),
-                  onSettings: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                  ),
-                ),
+          return ElasticRefresh(
+            controller: _scroll,
+            stretchColor: AppColors.tealDark,
+            onRefresh: _refresh,
+            child: CustomScrollView(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics(),
               ),
-              if (snapshot.connectionState == ConnectionState.waiting &&
-                  !snapshot.hasData)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (items.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _EmptyState(onAdd: _openAddReminderDialog),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-                  sliver: SliverList.list(children: _buildBody(items, now)),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _Header(
+                    email: auth.currentUser!.email ?? '',
+                    now: now,
+                    taken: takenCount,
+                    total: daily.length,
+                    onHistory: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                    ),
+                    onSettings: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SettingsScreen()),
+                    ),
+                  ),
                 ),
-            ],
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (items.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _EmptyState(onAdd: _openAddReminderDialog),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                    sliver: SliverList.list(children: _buildBody(items, now)),
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -286,7 +307,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final widgets = <Widget>[];
 
     final next = items
-        .where((i) => i.status == DoseStatus.due || i.status == DoseStatus.upcoming)
+        .where((i) =>
+            i.status == DoseStatus.due || i.status == DoseStatus.upcoming)
         .firstOrNull;
     final hasDaily = items.any((i) => i.status != DoseStatus.oneTime);
 
@@ -299,7 +321,8 @@ class _HomeScreenState extends State<HomeScreen> {
         onTake: () => _markTaken(next),
       );
     } else if (hasDaily &&
-        items.every((i) => i.status == DoseStatus.taken || i.status == DoseStatus.oneTime)) {
+        items.every((i) =>
+            i.status == DoseStatus.taken || i.status == DoseStatus.oneTime)) {
       highlight = const _AllDoneCard(key: ValueKey('all-done'));
     }
 
@@ -342,7 +365,8 @@ class _HomeScreenState extends State<HomeScreen> {
       final inSection = items.where((i) {
         if (i.hourMinute == null) return false;
         // Night wraps past midnight: 21:00 to 04:59.
-        final h = i.hourMinute!.$1 < 5 ? i.hourMinute!.$1 + 24 : i.hourMinute!.$1;
+        final h =
+            i.hourMinute!.$1 < 5 ? i.hourMinute!.$1 + 24 : i.hourMinute!.$1;
         return h >= from && h < to;
       }).toList();
       if (inSection.isEmpty) continue;
@@ -371,24 +395,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildItem(DoseItem item) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Dismissible(
-        key: ValueKey(item.docId),
-        direction: DismissDirection.endToStart,
-        confirmDismiss: (_) => _confirmDelete(item),
-        onDismissed: (_) => _delete(item),
-        background: Container(
-          alignment: Alignment.centerRight,
-          padding: const EdgeInsets.only(right: 24),
-          decoration: BoxDecoration(
-            color: AppColors.missed,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: const Icon(Icons.delete_outline, color: Colors.white),
-        ),
-        child: _DoseCard(item: item, onTake: () => _markTaken(item)),
-      ),
+    return ElasticSwipeToDelete(
+      key: ValueKey(item.docId),
+      gap: 10,
+      confirm: () => _confirmDelete(item),
+      onDeleted: () => _delete(item),
+      child: _DoseCard(item: item, onTake: () => _markTaken(item)),
     );
   }
 }
@@ -478,7 +490,9 @@ class _Header extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _name.isEmpty ? '$_greeting 👋' : '$_greeting, $_name 👋',
+                            _name.isEmpty
+                                ? '$_greeting 👋'
+                                : '$_greeting, $_name 👋',
                             style: text.headlineSmall?.copyWith(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
@@ -487,14 +501,16 @@ class _Header extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             DateFormat('EEEE, d MMMM').format(now),
-                            style: text.bodyLarge?.copyWith(color: Colors.white70),
+                            style:
+                                text.bodyLarge?.copyWith(color: Colors.white70),
                           ),
                           const SizedBox(height: 12),
                           Text(
                             total == 0
                                 ? 'No daily medicines yet'
                                 : '$taken of $total taken today',
-                            style: text.titleMedium?.copyWith(color: Colors.white),
+                            style:
+                                text.titleMedium?.copyWith(color: Colors.white),
                           ),
                         ],
                       ),
@@ -550,7 +566,8 @@ class _NextDoseCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTake;
 
-  const _NextDoseCard({super.key, required this.item, required this.now, required this.onTake});
+  const _NextDoseCard(
+      {super.key, required this.item, required this.now, required this.onTake});
 
   String get _whenText {
     final due = item.dueToday!;
@@ -597,7 +614,8 @@ class _NextDoseCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${item.dose}  •  ${item.time}',
-                    style: text.bodyMedium?.copyWith(color: scheme.onPrimaryContainer),
+                    style: text.bodyMedium
+                        ?.copyWith(color: scheme.onPrimaryContainer),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -605,13 +623,15 @@ class _NextDoseCard extends StatelessWidget {
                       Icon(
                         isDue ? Icons.notifications_active : Icons.schedule,
                         size: 18,
-                        color: isDue ? AppColors.due : scheme.onPrimaryContainer,
+                        color:
+                            isDue ? AppColors.due : scheme.onPrimaryContainer,
                       ),
                       const SizedBox(width: 4),
                       Text(
                         _whenText,
                         style: text.labelLarge?.copyWith(
-                          color: isDue ? AppColors.due : scheme.onPrimaryContainer,
+                          color:
+                              isDue ? AppColors.due : scheme.onPrimaryContainer,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -723,8 +743,9 @@ class _DoseCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final chip = _statusChip(scheme);
     final accent = chip?.$2 ?? scheme.primary;
-    final canTake =
-        item.status == DoseStatus.due || item.status == DoseStatus.missed || item.status == DoseStatus.oneTime;
+    final canTake = item.status == DoseStatus.due ||
+        item.status == DoseStatus.missed ||
+        item.status == DoseStatus.oneTime;
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -750,7 +771,9 @@ class _DoseCard extends StatelessWidget {
                         color: accent.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Icon(MedicineType.iconFor(item.data['type'] as String?), color: accent),
+                      child: Icon(
+                          MedicineType.iconFor(item.data['type'] as String?),
+                          color: accent),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -759,12 +782,14 @@ class _DoseCard extends StatelessWidget {
                         children: [
                           Text(
                             item.name,
-                            style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                            style: text.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             item.dose,
-                            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                            style: text.bodyMedium
+                                ?.copyWith(color: scheme.onSurfaceVariant),
                           ),
                           const SizedBox(height: 6),
                           Wrap(
@@ -774,11 +799,17 @@ class _DoseCard extends StatelessWidget {
                             children: [
                               _Meta(icon: Icons.access_time, label: item.time),
                               _Meta(
-                                icon: item.isDaily ? Icons.repeat : Icons.looks_one_outlined,
+                                icon: item.isDaily
+                                    ? Icons.repeat
+                                    : Icons.looks_one_outlined,
                                 label: item.isDaily ? 'Every day' : 'Once',
                               ),
                               if (chip != null)
-                                _Meta(icon: chip.$3, label: chip.$1, color: chip.$2, bold: true),
+                                _Meta(
+                                    icon: chip.$3,
+                                    label: chip.$1,
+                                    color: chip.$2,
+                                    bold: true),
                             ],
                           ),
                         ],
@@ -794,7 +825,8 @@ class _DoseCard extends StatelessWidget {
                           ? const Padding(
                               key: ValueKey('taken'),
                               padding: EdgeInsets.symmetric(horizontal: 8),
-                              child: Icon(Icons.check_circle, color: AppColors.taken, size: 30),
+                              child: Icon(Icons.check_circle,
+                                  color: AppColors.taken, size: 30),
                             )
                           : canTake
                               ? IconButton.filledTonal(
@@ -807,7 +839,8 @@ class _DoseCard extends StatelessWidget {
                                   key: const ValueKey('wait'),
                                   tooltip: 'Not time yet',
                                   onPressed: onTake,
-                                  icon: Icon(Icons.check, color: scheme.outlineVariant),
+                                  icon: Icon(Icons.check,
+                                      color: scheme.outlineVariant),
                                 ),
                     ),
                   ],
@@ -826,7 +859,8 @@ class _Meta extends StatelessWidget {
   final String label;
   final Color? color;
   final bool bold;
-  const _Meta({required this.icon, required this.label, this.color, this.bold = false});
+  const _Meta(
+      {required this.icon, required this.label, this.color, this.bold = false});
 
   @override
   Widget build(BuildContext context) {
@@ -868,7 +902,8 @@ class _EmptyState extends StatelessWidget {
               color: scheme.primaryContainer,
               shape: BoxShape.circle,
             ),
-            child: Icon(Icons.medication_outlined, size: 56, color: scheme.primary),
+            child: Icon(Icons.medication_outlined,
+                size: 56, color: scheme.primary),
           ),
           const SizedBox(height: 20),
           Text(
@@ -923,7 +958,8 @@ class _TakenPop extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: AppColors.taken.withValues(alpha: 0.5 * (1 - ripple)),
+                          color: AppColors.taken
+                              .withValues(alpha: 0.5 * (1 - ripple)),
                           width: 4,
                         ),
                       ),
@@ -944,7 +980,8 @@ class _TakenPop extends StatelessWidget {
                             ),
                           ],
                         ),
-                        child: const Icon(Icons.check_rounded, color: Colors.white, size: 60),
+                        child: const Icon(Icons.check_rounded,
+                            color: Colors.white, size: 60),
                       ),
                     ),
                   ],

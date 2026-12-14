@@ -36,7 +36,8 @@ class AuthService with ChangeNotifier {
   /// Returns null on success, or a message to show the user.
   Future<String?> register(String email, String password) async {
     try {
-      await _auth.createUserWithEmailAndPassword(email: email, password: password);
+      await _auth.createUserWithEmailAndPassword(
+          email: email, password: password);
       return null;
     } on FirebaseAuthException catch (e) {
       return _messageFor(e);

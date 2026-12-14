@@ -42,7 +42,7 @@ class AlarmSound {
 class NotificationService {
   NotificationService._();
   static final FlutterLocalNotificationsPlugin _plugin =
-  FlutterLocalNotificationsPlugin();
+      FlutterLocalNotificationsPlugin();
 
   static bool _initialized = false;
 
@@ -50,7 +50,8 @@ class NotificationService {
   static const _channelName = 'Medicine Alarm';
   static const defaultRingMinutes = 3;
   static const defaultSnoozeMinutes = 10;
-  static const _flagInsistent = 4; // Android FLAG_INSISTENT: loop sound until dismissed
+  static const _flagInsistent =
+      4; // Android FLAG_INSISTENT: loop sound until dismissed
   static const _actionTaken = 'taken';
   static const _actionSnooze = 'snooze';
 
@@ -90,20 +91,20 @@ class NotificationService {
   }
 
   static Future<int> getSnoozeMinutes() async =>
-      await _soundChannel.invokeMethod<int>(
-          'getInt', {'key': 'snooze_minutes', 'default': defaultSnoozeMinutes}) ??
+      await _soundChannel.invokeMethod<int>('getInt',
+          {'key': 'snooze_minutes', 'default': defaultSnoozeMinutes}) ??
       defaultSnoozeMinutes;
 
-  static Future<void> setSnoozeMinutes(int minutes) =>
-      _soundChannel.invokeMethod('setInt', {'key': 'snooze_minutes', 'value': minutes});
+  static Future<void> setSnoozeMinutes(int minutes) => _soundChannel
+      .invokeMethod('setInt', {'key': 'snooze_minutes', 'value': minutes});
 
   static Future<int> getRingMinutes() async =>
       await _soundChannel.invokeMethod<int>(
           'getInt', {'key': 'ring_minutes', 'default': defaultRingMinutes}) ??
       defaultRingMinutes;
 
-  static Future<void> setRingMinutes(int minutes) =>
-      _soundChannel.invokeMethod('setInt', {'key': 'ring_minutes', 'value': minutes});
+  static Future<void> setRingMinutes(int minutes) => _soundChannel
+      .invokeMethod('setInt', {'key': 'ring_minutes', 'value': minutes});
 
   /// Opens the system sound picker. Returns null if the user cancels.
   static Future<AlarmSound?> pickSound() async {
@@ -251,7 +252,7 @@ class NotificationService {
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
-      UILocalNotificationDateInterpretation.absoluteTime,
+          UILocalNotificationDateInterpretation.absoluteTime,
       // 🔑 matchDateTimeComponents ব্যবহার করবো না → one-off
       payload: prepared.payload,
     );
