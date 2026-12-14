@@ -21,8 +21,7 @@ const _quickTimes = [
 ];
 
 class AddMedicineScreen extends StatefulWidget {
-  final ReminderService service;
-  const AddMedicineScreen({super.key, required this.service});
+  const AddMedicineScreen({super.key});
 
   @override
   State<AddMedicineScreen> createState() => _AddMedicineScreenState();
@@ -128,7 +127,6 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
         if (_isDaily) {
           await NotificationService.scheduleDaily(
             id: id,
-            uid: widget.service.userId,
             medName: name,
             dose: dose,
             hour: t.hour,
@@ -137,7 +135,6 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
         } else {
           await NotificationService.scheduleOneOff(
             id: id,
-            uid: widget.service.userId,
             medName: name,
             dose: dose,
             scheduledLocalDateTime: scheduledTimes[t]!,
@@ -145,8 +142,7 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
         }
 
         if (!mounted) return;
-        widget.service
-            .addReminder(
+        await ReminderService.instance.addReminder(
               name,
               dose,
               t.format(context),
@@ -156,8 +152,8 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
               minute: t.minute,
               type: _type.id,
               meal: _meal,
-            )
-            .catchError((e) => debugPrint('Firestore sync failed: $e'));
+              scheduledAt: _isDaily ? null : scheduledTimes[t],
+            );
       }
 
       if (!mounted) return;

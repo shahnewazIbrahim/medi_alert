@@ -5,7 +5,8 @@ import 'package:provider/provider.dart';
 
 import 'services/notification_service.dart';
 import 'services/auth_service.dart';
-import 'screens/login_screen.dart';
+import 'services/sync_service.dart';
+import 'screens/onboarding_screen.dart';
 import 'screens/home_screen.dart';
 import 'theme/app_theme.dart';
 
@@ -25,29 +26,42 @@ Future<void> main() async {
   await NotificationService.init();
   await _requestNotificationPermission();
 
-  runApp(const MediAlertApp());
+  final onboardingDone = await isOnboardingDone();
+  final sync = SyncService();
+  await sync.load();
+
+  runApp(MediAlertApp(onboardingDone: onboardingDone, sync: sync));
 }
 
-class MediAlertApp extends StatelessWidget {
-  const MediAlertApp({super.key});
+class MediAlertApp extends StatefulWidget {
+  final bool onboardingDone;
+  final SyncService sync;
+  const MediAlertApp(
+      {super.key, required this.onboardingDone, required this.sync});
+
+  @override
+  State<MediAlertApp> createState() => _MediAlertAppState();
+}
+
+class _MediAlertAppState extends State<MediAlertApp> {
+  late bool _showGuide = !widget.onboardingDone;
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider<AuthService>(
-      create: (_) => AuthService(),
-      child: Consumer<AuthService>(
-        builder: (context, auth, _) {
-          return MaterialApp(
-            debugShowCheckedModeBanner: false,
-            title: 'MediAlert',
-            theme: AppTheme.light(),
-            darkTheme: AppTheme.dark(),
-            themeMode: ThemeMode.system,
-            home: auth.currentUser != null
-                ? const HomeScreen()
-                : const LoginScreen(),
-          );
-        },
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AuthService>(create: (_) => AuthService()),
+        ChangeNotifierProvider<SyncService>.value(value: widget.sync),
+      ],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'MediAlert',
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: ThemeMode.system,
+        home: _showGuide
+            ? OnboardingScreen(onDone: () => setState(() => _showGuide = false))
+            : const HomeScreen(),
       ),
     );
   }

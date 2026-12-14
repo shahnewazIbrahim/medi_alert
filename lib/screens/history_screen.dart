@@ -1,10 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
 
 import '../models/adherence_stats.dart';
-import '../services/auth_service.dart';
+import '../models/local_doc.dart';
 import '../services/reminder_service.dart';
 import '../theme/app_theme.dart';
 
@@ -18,9 +16,8 @@ class HistoryScreen extends StatefulWidget {
 }
 
 class _HistoryScreenState extends State<HistoryScreen> {
-  late final ReminderService _service;
-  late final Stream<QuerySnapshot> _reminders;
-  late final Stream<QuerySnapshot> _logs;
+  late final Stream<List<LocalDoc>> _reminders;
+  late final Stream<List<LocalDoc>> _logs;
 
   late DateTime _today;
   late DateTime _month; // first day of the month shown in the calendar
@@ -34,9 +31,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     _month = DateTime(now.year, now.month);
     _selected = _today;
 
-    _service = ReminderService(userId: context.read<AuthService>().userId!);
-    _reminders = _service.getReminders();
-    _logs = _service
+    final service = ReminderService.instance;
+    _reminders = service.getReminders();
+    _logs = service
         .getDoseLogsSince(_today.subtract(const Duration(days: _windowDays)));
   }
 
@@ -58,10 +55,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
           decoration: const BoxDecoration(gradient: AppColors.headerGradient),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StreamBuilder<List<LocalDoc>>(
         stream: _reminders,
         builder: (context, reminderSnap) {
-          return StreamBuilder<QuerySnapshot>(
+          return StreamBuilder<List<LocalDoc>>(
             stream: _logs,
             builder: (context, logSnap) {
               if (reminderSnap.hasError || logSnap.hasError) {
@@ -72,12 +69,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
               }
 
               final stats = AdherenceStats.compute(
-                reminders: reminderSnap.data!.docs,
-                logs: logSnap.data!.docs,
+                reminders: reminderSnap.data!,
+                logs: logSnap.data!,
                 now: DateTime.now(),
                 windowDays: _windowDays,
               );
-              final byDay = _groupByDay(logSnap.data!.docs);
+              final byDay = _groupByDay(logSnap.data!);
 
               return ListView(
                 padding: const EdgeInsets.all(16),
@@ -119,13 +116,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
   static String _dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
 
   Map<String, List<Map<String, dynamic>>> _groupByDay(
-      List<QueryDocumentSnapshot> docs) {
+      List<LocalDoc> docs) {
     final map = <String, List<Map<String, dynamic>>>{};
     for (final doc in docs) {
-      final data = doc.data() as Map<String, dynamic>;
+      final data = doc.data();
       final ts = data['taken_at'];
-      if (ts is! Timestamp) continue;
-      map.putIfAbsent(_dayKey(ts.toDate()), () => []).add(data);
+      if (ts is! DateTime) continue;
+      map.putIfAbsent(_dayKey(ts), () => []).add(data);
     }
     return map;
   }
@@ -500,7 +497,7 @@ class _DayDetails extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final sorted = [...logs]..sort((a, b) =>
-        (a['taken_at'] as Timestamp).compareTo(b['taken_at'] as Timestamp));
+        (a['taken_at'] as DateTime).compareTo(b['taken_at'] as DateTime));
 
     return Card(
       child: Padding(
@@ -542,7 +539,7 @@ class _DayDetails extends StatelessWidget {
                   subtitle: Text((log['dose'] ?? '') as String),
                   trailing: Text(
                     DateFormat('h:mm a')
-                        .format((log['taken_at'] as Timestamp).toDate()),
+                        .format((log['taken_at'] as DateTime)),
                     style: text.labelLarge,
                   ),
                 ),

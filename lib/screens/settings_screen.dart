@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
+import 'login_screen.dart';
+import 'onboarding_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -73,14 +77,13 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _signOut() async {
     final auth = context.read<AuthService>();
-    final navigator = Navigator.of(context);
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Sign out?'),
         content: const Text(
-            'Your reminders stay saved and will be here when you sign in again.'),
+            'Your medicines stay on this phone. Sign in again to sync them.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -95,14 +98,20 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
     if (ok != true) return;
 
-    // Close this screen first, otherwise it stays on top of the login page.
-    navigator.popUntil((route) => route.isFirst);
     await auth.signOut();
+  }
+
+  String _lastSyncText(DateTime? at) {
+    if (at == null) return 'Not synced yet';
+    return 'Last synced ${DateFormat('d MMM, h:mm a').format(at)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final email = context.watch<AuthService>().currentUser?.email ?? '';
+    final user = context.watch<AuthService>().currentUser;
+    final sync = context.watch<SyncService>();
+    final signedIn = user != null;
+    final email = user?.email ?? '';
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -116,28 +125,60 @@ class _SettingsScreenState extends State<SettingsScreen>
         padding: const EdgeInsets.all(16),
         children: [
           _Section(
-            title: 'Account',
+            title: 'Account & backup',
             children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: CircleAvatar(
                   backgroundColor: scheme.primaryContainer,
-                  child: Text(
-                    email.isEmpty ? '?' : email[0].toUpperCase(),
-                    style: TextStyle(
-                      color: scheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w700,
+                  child: signedIn
+                      ? Text(
+                          email.isEmpty ? '?' : email[0].toUpperCase(),
+                          style: TextStyle(
+                            color: scheme.onPrimaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )
+                      : Icon(Icons.phone_android,
+                          color: scheme.onPrimaryContainer),
+                ),
+                title: Text(signedIn ? email : 'Not signed in'),
+                subtitle: Text(signedIn
+                    ? _lastSyncText(sync.lastSync)
+                    : 'Medicines are saved on this phone only'),
+              ),
+              const SizedBox(height: 4),
+              FilledButton.icon(
+                onPressed:
+                    sync.syncing ? null : () => syncWithAccount(context),
+                icon: const Icon(Icons.cloud_sync_outlined),
+                label: Text(signedIn ? 'Sync now' : 'Sign in to back up'),
+              ),
+              if (signedIn) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _signOut,
+                  icon: const Icon(Icons.logout),
+                  label: const Text('Sign out'),
+                ),
+              ],
+            ],
+          ),
+          _Section(
+            title: 'Help',
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.help_outline),
+                title: const Text('How to use MediAlert'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => OnboardingScreen(
+                      onDone: () => Navigator.of(context).pop(),
                     ),
                   ),
                 ),
-                title: Text(email.isEmpty ? 'Signed in' : email),
-                subtitle: const Text('Reminders are saved to your account'),
-              ),
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                onPressed: _signOut,
-                icon: const Icon(Icons.logout),
-                label: const Text('Sign out'),
               ),
             ],
           ),

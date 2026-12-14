@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tz;
@@ -112,7 +111,6 @@ class NotificationService {
   }
 
   static String _buildPayload({
-    required String uid,
     required String medName,
     required String dose,
     required int notificationId,
@@ -122,7 +120,6 @@ class NotificationService {
     required int ringMinutes,
   }) {
     return jsonEncode({
-      'uid': uid,
       'name': medName,
       'dose': dose,
       'nid': notificationId,
@@ -136,7 +133,6 @@ class NotificationService {
   /// Builds the notification (with its Taken / Snooze buttons) and the payload
   /// the buttons need, using the currently selected alarm sound.
   static Future<({NotificationDetails details, String payload})> _prepare({
-    required String uid,
     required String medName,
     required String dose,
     required int notificationId,
@@ -152,7 +148,6 @@ class NotificationService {
       ringMinutes: ring,
     );
     final payload = _buildPayload(
-      uid: uid,
       medName: medName,
       dose: dose,
       notificationId: notificationId,
@@ -222,7 +217,6 @@ class NotificationService {
   /// One-off exact schedule (তারিখ+সময় মিলেই একবার যাবে)
   static Future<void> scheduleOneOff({
     required int id,
-    required String uid,
     required String medName,
     required String dose,
     required DateTime scheduledLocalDateTime,
@@ -240,7 +234,7 @@ class NotificationService {
     final canExact = await androidImpl?.canScheduleExactNotifications() ?? true;
 
     final prepared = await _prepare(
-        uid: uid, medName: medName, dose: dose, notificationId: id);
+        medName: medName, dose: dose, notificationId: id);
 
     await _plugin.zonedSchedule(
       id,
@@ -261,7 +255,6 @@ class NotificationService {
   /// Repeats every day at [hour]:[minute], starting from the next occurrence.
   static Future<void> scheduleDaily({
     required int id,
-    required String uid,
     required String medName,
     required String dose,
     required int hour,
@@ -281,7 +274,7 @@ class NotificationService {
     final canExact = await androidImpl?.canScheduleExactNotifications() ?? true;
 
     final prepared = await _prepare(
-        uid: uid, medName: medName, dose: dose, notificationId: id);
+        medName: medName, dose: dose, notificationId: id);
 
     await _plugin.zonedSchedule(
       id,
@@ -335,20 +328,11 @@ class NotificationService {
   }
 
   static Future<void> _recordTaken(Map<String, dynamic> data) async {
-    if (Firebase.apps.isEmpty) await Firebase.initializeApp();
-
-    final write = ReminderService(userId: data['uid'] as String).logDose(
+    await ReminderService.instance.logDose(
       name: data['name'] as String,
       dose: data['dose'] as String,
       notificationId: data['nid'] as int,
     );
-    // Offline, the future only completes after the server confirms. The write is
-    // already saved locally by then, so a short wait is enough.
-    try {
-      await write.timeout(const Duration(seconds: 3));
-    } on TimeoutException {
-      // Saved locally, will sync later.
-    }
   }
 
   static Future<void> _snooze(Map<String, dynamic> data) async {

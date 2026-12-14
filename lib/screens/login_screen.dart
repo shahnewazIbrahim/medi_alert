@@ -2,7 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/auth_service.dart';
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
+
+/// Asks the user to sign in if needed, then syncs and tells them the result.
+Future<void> syncWithAccount(BuildContext context) async {
+  final sync = context.read<SyncService>();
+  final messenger = ScaffoldMessenger.of(context);
+
+  if (context.read<AuthService>().currentUser == null) {
+    final signedIn = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
+    if (signedIn != true) return;
+  }
+
+  final error = await sync.sync();
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(error ?? 'Synced. Your data is backed up.')),
+    );
+}
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -46,6 +67,10 @@ class _LoginScreenState extends State<LoginScreen> {
     final error = await action(email, password);
 
     if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop(true);
+      return;
+    }
     setState(() {
       _loading = false;
       _error = error;
@@ -58,6 +83,12 @@ class _LoginScreenState extends State<LoginScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        foregroundColor: Colors.white,
+      ),
       body: Container(
         width: double.infinity,
         decoration: const BoxDecoration(
@@ -102,7 +133,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Never miss a dose',
+                        'Sign in or create an account to back up your medicines '
+                        'and get them on any phone.',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),

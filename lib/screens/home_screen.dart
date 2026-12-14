@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -8,15 +7,18 @@ import 'package:provider/provider.dart';
 
 import '../models/adherence_stats.dart';
 import '../models/dose_item.dart';
+import '../models/local_doc.dart';
 import '../models/medicine_type.dart';
 import '../services/auth_service.dart';
 import '../services/notification_service.dart';
 import '../services/reminder_service.dart';
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adherence_card.dart';
 import '../widgets/elastic.dart';
 import 'add_medicine_screen.dart';
 import 'history_screen.dart';
+import 'login_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -26,42 +28,45 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // After this long past its time, an untaken dose counts as missed.
   static const _dueWindow = Duration(minutes: 60);
 
-  ReminderService? _reminderService;
-  StreamSubscription<QuerySnapshot>? _logSub;
+  final _reminderService = ReminderService.instance;
+  StreamSubscription<List<LocalDoc>>? _logSub;
   Timer? _clock;
   final Set<int> _takenNids = {};
   final Set<String> _takenNames = {};
   final Set<String> _dismissedIds = {};
   final ScrollController _scroll = ScrollController();
+  late final Stream<List<LocalDoc>> _reminders = _reminderService.getReminders();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _listenToLogs();
     // Statuses like "due" and "missed" depend on the clock.
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
   }
 
+  // Doses marked from the notification buttons are saved in the background.
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final uid = context.read<AuthService>().userId;
-    _reminderService = (uid != null) ? ReminderService(userId: uid) : null;
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _reminderService.refresh();
+  }
 
-    _logSub?.cancel();
+  void _listenToLogs() {
     final now = DateTime.now();
     _logSub = _reminderService
-        ?.getDoseLogsSince(DateTime(now.year, now.month, now.day))
-        .listen((snap) {
+        .getDoseLogsSince(DateTime(now.year, now.month, now.day))
+        .listen((docs) {
       final nids = <int>{};
       final names = <String>{};
-      for (final doc in snap.docs) {
-        final data = doc.data() as Map<String, dynamic>;
+      for (final doc in docs) {
+        final data = doc.data();
         final nid = data['notification_id'];
         // Logs of reminders saved before ids existed are matched by name.
         if (nid is int && nid != 0) {
@@ -84,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _logSub?.cancel();
     _scroll.dispose();
     _clock?.cancel();
@@ -95,8 +101,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return _takenNames.contains(name);
   }
 
-  DoseItem _toItem(QueryDocumentSnapshot doc, DateTime now) {
-    final data = doc.data() as Map<String, dynamic>? ?? {};
+  DoseItem _toItem(LocalDoc doc, DateTime now) {
+    final data = doc.data();
     final name = (data['name'] ?? '') as String;
     final nid = data['notification_id'] as int?;
     final isDaily = data['repeat'] == 'daily';
@@ -136,16 +142,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // ---------------------------------------------------------------- actions
 
   Future<void> _openAddReminderDialog() async {
-    if (_reminderService == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please sign in first')),
-      );
-      return;
-    }
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => AddMedicineScreen(service: _reminderService!),
-      ),
+      MaterialPageRoute(builder: (_) => const AddMedicineScreen()),
     );
   }
 
@@ -165,7 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       return;
     }
-    _reminderService!
+    _reminderService
         .logDose(
           name: item.name,
           dose: item.dose,
@@ -210,9 +208,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (item.notificationId != null) {
       await NotificationService.cancel(item.notificationId!);
     }
-    _reminderService!
+    _reminderService
         .deleteReminder(item.docId)
-        .catchError((e) => debugPrint('Firestore delete failed: $e'));
+        .catchError((e) => debugPrint('Delete failed: $e'));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${item.name} deleted')),
@@ -230,17 +228,14 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
-
-    if (auth.currentUser == null || _reminderService == null) {
-      return const Scaffold(body: Center(child: Text('Please sign in')));
-    }
+    final sync = context.watch<SyncService>();
 
     return Scaffold(
-      body: StreamBuilder<QuerySnapshot>(
-        stream: _reminderService!.getReminders(),
+      body: StreamBuilder<List<LocalDoc>>(
+        stream: _reminders,
         builder: (context, snapshot) {
           final now = DateTime.now();
-          final items = (snapshot.data?.docs ?? [])
+          final items = (snapshot.data ?? [])
               .where((d) => !_dismissedIds.contains(d.id))
               .map((d) => _toItem(d, now))
               .toList()
@@ -262,7 +257,9 @@ class _HomeScreenState extends State<HomeScreen> {
               slivers: [
                 SliverToBoxAdapter(
                   child: _Header(
-                    email: auth.currentUser!.email ?? '',
+                    email: auth.currentUser?.email ?? '',
+                    syncing: sync.syncing,
+                    onSync: () => syncWithAccount(context),
                     now: now,
                     taken: takenCount,
                     total: daily.length,
@@ -352,7 +349,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    widgets.add(AdherenceCard(service: _reminderService!));
+    widgets.add(const AdherenceCard());
 
     const sections = [
       ('Morning', Icons.wb_twilight, 5, 12),
@@ -409,6 +406,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class _Header extends StatelessWidget {
   final String email;
+  final bool syncing;
+  final VoidCallback onSync;
   final DateTime now;
   final int taken;
   final int total;
@@ -417,6 +416,8 @@ class _Header extends StatelessWidget {
 
   const _Header({
     required this.email,
+    required this.syncing,
+    required this.onSync,
     required this.now,
     required this.taken,
     required this.total,
@@ -466,6 +467,24 @@ class _Header extends StatelessWidget {
                       ),
                     ),
                   ),
+                  syncing
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                        )
+                      : IconButton(
+                          tooltip: 'Sync',
+                          color: Colors.white,
+                          icon: const Icon(Icons.cloud_sync_outlined),
+                          onPressed: onSync,
+                        ),
                   IconButton(
                     tooltip: 'History',
                     color: Colors.white,

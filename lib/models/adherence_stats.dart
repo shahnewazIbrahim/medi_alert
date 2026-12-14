@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'local_doc.dart';
 
 class DayStat {
   final int expected;
@@ -28,14 +28,14 @@ class AdherenceStats {
   /// time already passed, and matches it with a logged dose of the same
   /// reminder on that day. One-time reminders are not included.
   static AdherenceStats compute({
-    required List<QueryDocumentSnapshot> reminders,
-    required List<QueryDocumentSnapshot> logs,
+    required List<LocalDoc> reminders,
+    required List<LocalDoc> logs,
     required DateTime now,
     required int windowDays,
   }) {
     final daily = <({int nid, int hour, int minute, DateTime created})>[];
     for (final doc in reminders) {
-      final data = doc.data() as Map<String, dynamic>;
+      final data = doc.data();
       final nid = data['notification_id'];
       if (data['repeat'] != 'daily' || nid is! int) continue;
 
@@ -43,17 +43,17 @@ class AdherenceStats {
       if (hm == null) continue;
 
       final ts = data['created_at'];
-      final created = ts is Timestamp ? ts.toDate() : now;
+      final created = ts is DateTime ? ts : now;
       daily.add((nid: nid, hour: hm.$1, minute: hm.$2, created: created));
     }
 
     final taken = <String>{};
     for (final doc in logs) {
-      final data = doc.data() as Map<String, dynamic>;
+      final data = doc.data();
       final ts = data['taken_at'];
       final nid = data['notification_id'];
-      if (ts is! Timestamp || nid is! int) continue;
-      taken.add(_key(nid, ts.toDate()));
+      if (ts is! DateTime || nid is! int) continue;
+      taken.add(_key(nid, ts));
     }
 
     final today = DateTime(now.year, now.month, now.day);

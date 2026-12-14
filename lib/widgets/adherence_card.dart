@@ -1,14 +1,13 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../models/adherence_stats.dart';
+import '../models/local_doc.dart';
 import '../services/reminder_service.dart';
 import '../theme/app_theme.dart';
 
 /// Weekly adherence percentage and day streak for daily reminders.
 class AdherenceCard extends StatefulWidget {
-  final ReminderService service;
-  const AdherenceCard({super.key, required this.service});
+  const AdherenceCard({super.key});
 
   @override
   State<AdherenceCard> createState() => _AdherenceCardState();
@@ -16,8 +15,8 @@ class AdherenceCard extends StatefulWidget {
 
 class _AdherenceCardState extends State<AdherenceCard> {
   static const _windowDays = 30;
-  late final Stream<QuerySnapshot> _reminders;
-  late final Stream<QuerySnapshot> _logs;
+  late final Stream<List<LocalDoc>> _reminders;
+  late final Stream<List<LocalDoc>> _logs;
 
   @override
   void initState() {
@@ -25,24 +24,24 @@ class _AdherenceCardState extends State<AdherenceCard> {
     final now = DateTime.now();
     final from = DateTime(now.year, now.month, now.day)
         .subtract(const Duration(days: _windowDays));
-    _reminders = widget.service.getReminders();
-    _logs = widget.service.getDoseLogsSince(from);
+    _reminders = ReminderService.instance.getReminders();
+    _logs = ReminderService.instance.getDoseLogsSince(from);
   }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot>(
+    return StreamBuilder<List<LocalDoc>>(
       stream: _reminders,
       builder: (context, reminderSnap) {
-        return StreamBuilder<QuerySnapshot>(
+        return StreamBuilder<List<LocalDoc>>(
           stream: _logs,
           builder: (context, logSnap) {
             if (!reminderSnap.hasData || !logSnap.hasData) {
               return const SizedBox.shrink();
             }
             final stats = AdherenceStats.compute(
-              reminders: reminderSnap.data!.docs,
-              logs: logSnap.data!.docs,
+              reminders: reminderSnap.data!,
+              logs: logSnap.data!,
               now: DateTime.now(),
               windowDays: _windowDays,
             );
