@@ -509,7 +509,7 @@ class _ElasticRefreshState extends State<ElasticRefresh>
                 width: 46,
                 height: 46,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: scheme.primaryContainer,
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
@@ -528,8 +528,8 @@ class _ElasticRefreshState extends State<ElasticRefresh>
                       child: CircularProgressIndicator(
                         strokeWidth: 3,
                         strokeCap: StrokeCap.round,
-                        color: scheme.primary,
-                        backgroundColor: scheme.primary.withValues(alpha: 0.15),
+                        color: scheme.onPrimaryContainer,
+                        backgroundColor: scheme.onPrimaryContainer.withValues(alpha: 0.2),
                         value: _refreshing ? null : progress,
                       ),
                     ),
@@ -543,7 +543,7 @@ class _ElasticRefreshState extends State<ElasticRefresh>
                         child: Icon(
                           Icons.arrow_downward_rounded,
                           size: 18,
-                          color: scheme.primary,
+                          color: scheme.onPrimaryContainer,
                         ),
                       ),
                     ),
