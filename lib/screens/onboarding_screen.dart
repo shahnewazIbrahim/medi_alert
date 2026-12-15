@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../theme/app_theme.dart';
-
 const _doneKey = 'onboarding_done';
 
 Future<bool> isOnboardingDone() async =>
@@ -118,7 +116,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             shape: BoxShape.circle,
                           ),
                           child: Icon(step.icon,
-                              size: 72, color: AppColors.tealDark),
+                              size: 72, color: scheme.primary),
                         ),
                         const SizedBox(height: 32),
                         Text(
@@ -150,7 +148,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     width: i == _page ? 24 : 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: i == _page ? AppColors.seed : scheme.outlineVariant,
+                      color: i == _page ? scheme.primary : scheme.outlineVariant,
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),

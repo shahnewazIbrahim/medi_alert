@@ -91,8 +91,8 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       body: Container(
         width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: AppColors.headerGradient,
+        decoration: BoxDecoration(
+          gradient: context.headerGradient,
         ),
         child: Center(
           child: SingleChildScrollView(
@@ -123,12 +123,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      const Text(
+                      Text(
                         'MediAlert',
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.tealDark,
+                          color: theme.colorScheme.primary,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -208,7 +208,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            backgroundColor: AppColors.seed,
+                            backgroundColor: theme.colorScheme.primary,
                           ),
                           onPressed:
                               _loading ? null : () => _submit(auth.signIn),
@@ -234,10 +234,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextButton(
                         onPressed:
                             _loading ? null : () => _submit(auth.register),
-                        child: const Text(
+                        child: Text(
                           'Create New Account',
                           style: TextStyle(
-                            color: AppColors.tealDark,
+                            color: theme.colorScheme.primary,
                             fontWeight: FontWeight.bold,
                           ),
                         ),

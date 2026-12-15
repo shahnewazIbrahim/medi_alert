@@ -118,7 +118,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       appBar: AppBar(
         title: const Text('Settings'),
         flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          decoration: BoxDecoration(gradient: context.headerGradient),
         ),
       ),
       body: ListView(

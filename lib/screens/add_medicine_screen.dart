@@ -180,7 +180,7 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
       appBar: AppBar(
         title: const Text('Add medicine'),
         flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          decoration: BoxDecoration(gradient: context.headerGradient),
         ),
       ),
       body: ListView(

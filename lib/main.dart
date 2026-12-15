@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -43,8 +45,35 @@ class MediAlertApp extends StatefulWidget {
   State<MediAlertApp> createState() => _MediAlertAppState();
 }
 
-class _MediAlertAppState extends State<MediAlertApp> {
+class _MediAlertAppState extends State<MediAlertApp>
+    with WidgetsBindingObserver {
   late bool _showGuide = !widget.onboardingDone;
+  DayPhase _phase = DayPhase.at(DateTime.now());
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) => _updatePhase());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _updatePhase();
+  }
+
+  void _updatePhase() {
+    final phase = DayPhase.at(DateTime.now());
+    if (phase != _phase && mounted) setState(() => _phase = phase);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,9 +85,8 @@ class _MediAlertAppState extends State<MediAlertApp> {
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'MediAlert',
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        themeMode: ThemeMode.system,
+        theme: AppTheme.build(_phase),
+        themeAnimationDuration: const Duration(milliseconds: 800),
         home: _showGuide
             ? OnboardingScreen(onDone: () => setState(() => _showGuide = false))
             : const HomeScreen(),

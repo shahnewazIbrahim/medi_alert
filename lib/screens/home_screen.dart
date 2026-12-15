@@ -16,6 +16,7 @@ import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adherence_card.dart';
 import '../widgets/elastic.dart';
+import '../widgets/sky_scene.dart';
 import 'add_medicine_screen.dart';
 import 'history_screen.dart';
 import 'login_screen.dart';
@@ -247,7 +248,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
           return ElasticRefresh(
             controller: _scroll,
-            stretchColor: AppColors.tealDark,
+            stretchColor: context.phase.deep,
             onRefresh: _refresh,
             child: CustomScrollView(
               controller: _scroll,
@@ -425,13 +426,6 @@ class _Header extends StatelessWidget {
     required this.onSettings,
   });
 
-  String get _greeting {
-    final h = now.hour;
-    if (h < 12) return 'Good morning';
-    if (h < 17) return 'Good afternoon';
-    return 'Good evening';
-  }
-
   String get _name {
     final part = email.split('@').first;
     if (part.isEmpty) return '';
@@ -442,13 +436,18 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final progress = total == 0 ? 0.0 : taken / total;
+    final phase = DayPhase.at(now);
 
     return Container(
-      decoration: const BoxDecoration(
-        gradient: AppColors.headerGradient,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: phase.headerGradient,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
       ),
-      child: SafeArea(
+      child: Stack(
+        children: [
+          Positioned.fill(child: SkyScene(phase: phase)),
+          SafeArea(
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 8, 24),
@@ -510,8 +509,8 @@ class _Header extends StatelessWidget {
                         children: [
                           Text(
                             _name.isEmpty
-                                ? '$_greeting 👋'
-                                : '$_greeting, $_name 👋',
+                                ? '${phase.greeting} ${phase.emoji}'
+                                : '${phase.greeting}, $_name ${phase.emoji}',
                             style: text.headlineSmall?.copyWith(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
@@ -575,6 +574,8 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
+      ),
+        ],
       ),
     );
   }

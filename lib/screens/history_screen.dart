@@ -52,7 +52,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       appBar: AppBar(
         title: const Text('History'),
         flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          decoration: BoxDecoration(gradient: context.headerGradient),
         ),
       ),
       body: StreamBuilder<List<LocalDoc>>(
