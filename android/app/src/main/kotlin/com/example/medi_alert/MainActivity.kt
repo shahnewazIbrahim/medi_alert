@@ -33,6 +33,38 @@ class MainActivity : FlutterActivity() {
                         settings().edit().putInt(key, value).apply()
                         result.success(null)
                     }
+                    "schedule" -> {
+                        AlarmScheduler.schedule(
+                            this,
+                            MedAlarm(
+                                id = call.argument<Int>("id")!!,
+                                nid = call.argument<Int>("nid")!!,
+                                name = call.argument<String>("name") ?: "",
+                                dose = call.argument<String>("dose") ?: "",
+                                daily = call.argument<Boolean>("daily") ?: false,
+                                hour = call.argument<Int>("hour") ?: 0,
+                                minute = call.argument<Int>("minute") ?: 0,
+                                at = (call.argument<Number>("at") ?: 0).toLong(),
+                            ),
+                        )
+                        result.success(null)
+                    }
+                    "cancel" -> {
+                        AlarmScheduler.cancel(this, call.argument<Int>("id")!!)
+                        result.success(null)
+                    }
+                    "testRing" -> {
+                        AlarmRingService.start(
+                            this,
+                            MedAlarm(1, 0, "Tap Stop to end the test", "", false, 0, 0, 0),
+                        )
+                        result.success(null)
+                    }
+                    "stopRinging" -> {
+                        AlarmRingService.instance?.handledByNid(call.argument<Int>("nid")!!)
+                        result.success(null)
+                    }
+                    "takePendingDoses" -> result.success(PendingDoses.takeAll(this))
                     else -> result.notImplemented()
                 }
             }
@@ -41,19 +73,6 @@ class MainActivity : FlutterActivity() {
     private fun settings() =
         getSharedPreferences("app_settings", Context.MODE_PRIVATE)
 
-    private fun defaultSoundUri(): Uri? {
-        val types = intArrayOf(
-            RingtoneManager.TYPE_ALARM,
-            RingtoneManager.TYPE_RINGTONE,
-            RingtoneManager.TYPE_NOTIFICATION,
-        )
-        for (type in types) {
-            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, type)
-            if (uri != null) return uri
-        }
-        return null
-    }
-
     private fun soundTitle(uri: Uri): String =
         RingtoneManager.getRingtone(this, uri)?.getTitle(this) ?: "Alarm"
 
@@ -61,7 +80,7 @@ class MainActivity : FlutterActivity() {
         val prefs = getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val savedUri = prefs.getString("uri", null)
         val version = prefs.getInt("version", 0)
-        val uri = savedUri?.let { Uri.parse(it) } ?: defaultSoundUri() ?: return null
+        val uri = savedUri?.let { Uri.parse(it) } ?: AlarmSettings.defaultSoundUri(this) ?: return null
         return mapOf(
             "uri" to uri.toString(),
             "title" to soundTitle(uri),

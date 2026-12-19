@@ -143,6 +143,7 @@ class ReminderService {
     required String name,
     required String dose,
     required int notificationId,
+    DateTime? takenAt,
   }) async {
     await _reload();
     final list = await _read(logsKey);
@@ -152,7 +153,7 @@ class ReminderService {
       'name': name,
       'dose': dose,
       'notification_id': notificationId,
-      'taken_at': now,
+      'taken_at': takenAt?.millisecondsSinceEpoch ?? now,
       'updated_at': now,
       'deleted': false,
     });

@@ -27,6 +27,12 @@ Future<void> main() async {
   // Init notifications (timezone + channel + runtime perm where applicable)
   await NotificationService.init();
   await _requestNotificationPermission();
+  try {
+    await NotificationService.moveToAppAlarms();
+    await NotificationService.importTakenDoses();
+  } catch (e) {
+    debugPrint('Alarm setup failed: $e');
+  }
 
   final onboardingDone = await isOnboardingDone();
   final sync = SyncService();

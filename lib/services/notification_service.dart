@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -110,55 +111,6 @@ class NotificationService {
     return AlarmSound.fromMap(await _soundChannel.invokeMethod('pickSound'));
   }
 
-  static String _buildPayload({
-    required String medName,
-    required String dose,
-    required int notificationId,
-    required String channelId,
-    required String? soundUri,
-    required int snoozeMinutes,
-    required int ringMinutes,
-  }) {
-    return jsonEncode({
-      'name': medName,
-      'dose': dose,
-      'nid': notificationId,
-      'channel': channelId,
-      'sound': soundUri,
-      'snooze': snoozeMinutes,
-      'ring': ringMinutes,
-    });
-  }
-
-  /// Builds the notification (with its Taken / Snooze buttons) and the payload
-  /// the buttons need, using the currently selected alarm sound.
-  static Future<({NotificationDetails details, String payload})> _prepare({
-    required String medName,
-    required String dose,
-    required int notificationId,
-  }) async {
-    final sound = await currentSound();
-    final channelId = sound?.channelId ?? 'medialert_alarm_default';
-    final snooze = await getSnoozeMinutes();
-    final ring = await getRingMinutes();
-    final details = await _details(
-      channelId,
-      sound?.uri,
-      snoozeMinutes: snooze,
-      ringMinutes: ring,
-    );
-    final payload = _buildPayload(
-      medName: medName,
-      dose: dose,
-      notificationId: notificationId,
-      channelId: channelId,
-      soundUri: sound?.uri,
-      snoozeMinutes: snooze,
-      ringMinutes: ring,
-    );
-    return (details: details, payload: payload);
-  }
-
   static Future<NotificationDetails> _details(
     String channelId,
     String? soundUri, {
@@ -214,45 +166,32 @@ class NotificationService {
     return NotificationDetails(android: android);
   }
 
-  /// One-off exact schedule (তারিখ+সময় মিলেই একবার যাবে)
+  // Alarms are armed and rung by the app's own Android code (see
+  // AlarmRingService.kt), which plays the chosen tone on the alarm volume.
+  // Notification channels can't do that reliably: many phones replace a
+  // channel's custom sound with their own notification sound.
+
+  /// Rings once at [scheduledLocalDateTime].
   static Future<void> scheduleOneOff({
     required int id,
     required String medName,
     required String dose,
     required DateTime scheduledLocalDateTime,
   }) async {
-    await init();
-
     if (!scheduledLocalDateTime.isAfter(DateTime.now())) {
       throw ArgumentError('Scheduled time must be in the future.');
     }
-
-    final tzTime = tz.TZDateTime.from(scheduledLocalDateTime, tz.local);
-
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    final canExact = await androidImpl?.canScheduleExactNotifications() ?? true;
-
-    final prepared = await _prepare(
-        medName: medName, dose: dose, notificationId: id);
-
-    await _plugin.zonedSchedule(
-      id,
-      'Medicine Reminder',
-      '$medName - $dose',
-      tzTime,
-      prepared.details,
-      androidScheduleMode: canExact
-          ? AndroidScheduleMode.exactAllowWhileIdle
-          : AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      // 🔑 matchDateTimeComponents ব্যবহার করবো না → one-off
-      payload: prepared.payload,
-    );
+    await _soundChannel.invokeMethod('schedule', {
+      'id': id,
+      'nid': id,
+      'name': medName,
+      'dose': dose,
+      'daily': false,
+      'at': scheduledLocalDateTime.millisecondsSinceEpoch,
+    });
   }
 
-  /// Repeats every day at [hour]:[minute], starting from the next occurrence.
+  /// Rings every day at [hour]:[minute].
   static Future<void> scheduleDaily({
     required int id,
     required String medName,
@@ -260,53 +199,76 @@ class NotificationService {
     required int hour,
     required int minute,
   }) async {
-    await init();
-
-    final now = tz.TZDateTime.now(tz.local);
-    var first =
-        tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    if (!first.isAfter(now)) {
-      first = first.add(const Duration(days: 1));
-    }
-
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    final canExact = await androidImpl?.canScheduleExactNotifications() ?? true;
-
-    final prepared = await _prepare(
-        medName: medName, dose: dose, notificationId: id);
-
-    await _plugin.zonedSchedule(
-      id,
-      'Medicine Reminder',
-      '$medName - $dose',
-      first,
-      prepared.details,
-      androidScheduleMode: canExact
-          ? AndroidScheduleMode.exactAllowWhileIdle
-          : AndroidScheduleMode.inexactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: DateTimeComponents.time,
-      payload: prepared.payload,
-    );
+    await _soundChannel.invokeMethod('schedule', {
+      'id': id,
+      'nid': id,
+      'name': medName,
+      'dose': dose,
+      'daily': true,
+      'hour': hour,
+      'minute': minute,
+    });
+    // An older copy of this reminder may still be waiting in the plugin.
+    await _plugin.cancel(id);
   }
 
   /// Rings the alarm right away so the user can hear the chosen sound.
-  static Future<void> showTestAlarm() async {
-    await init();
-    final sound = await currentSound();
-    await _plugin.show(
-      0,
-      'Test alarm',
-      'Tap or swipe to stop',
-      await _details(
-        sound?.channelId ?? 'medialert_alarm_default',
-        sound?.uri,
-        snoozeMinutes: await getSnoozeMinutes(),
-        ringMinutes: await getRingMinutes(),
-      ),
-    );
+  static Future<void> showTestAlarm() => _soundChannel.invokeMethod('testRing');
+
+  /// Stops the alarm of a dose that was marked as taken inside the app.
+  static Future<void> stopRinging(int notificationId) =>
+      _soundChannel.invokeMethod('stopRinging', {'nid': notificationId});
+
+  /// Saves the doses marked "Taken" on the alarm while the app was closed.
+  static Future<void> importTakenDoses() async {
+    final list = await _soundChannel.invokeListMethod<Map>('takePendingDoses');
+    for (final dose in list ?? const <Map>[]) {
+      await ReminderService.instance.logDose(
+        name: dose['name'] as String,
+        dose: dose['dose'] as String,
+        notificationId: dose['nid'] as int,
+        takenAt: DateTime.fromMillisecondsSinceEpoch(dose['taken_at'] as int),
+      );
+    }
+  }
+
+  /// Moves reminders scheduled by older versions of the app to the new alarms,
+  /// so they ring with the chosen tone too. Runs once.
+  static Future<void> moveToAppAlarms() async {
+    const doneKey = 'app_alarms_v1';
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(doneKey) ?? false) return;
+
+    final now = DateTime.now();
+    for (final r in await ReminderService.instance.allReminders()) {
+      final nid = r['notification_id'];
+      if (r['deleted'] == true || nid is! int) continue;
+      final name = (r['name'] ?? '') as String;
+      final dose = (r['dose'] ?? '') as String;
+      final hour = r['hour'];
+      final minute = r['minute'];
+      final at = r['scheduled_at'];
+
+      try {
+        if (r['repeat'] == 'daily' && hour is int && minute is int) {
+          await scheduleDaily(
+              id: nid, medName: name, dose: dose, hour: hour, minute: minute);
+        } else if (at is int &&
+            DateTime.fromMillisecondsSinceEpoch(at).isAfter(now)) {
+          await _plugin.cancel(nid);
+          await scheduleOneOff(
+            id: nid,
+            medName: name,
+            dose: dose,
+            scheduledLocalDateTime: DateTime.fromMillisecondsSinceEpoch(at),
+          );
+        }
+        // One-time reminders saved without a date keep their old alarm.
+      } catch (e) {
+        debugPrint('Could not move alarm $nid: $e');
+      }
+    }
+    await prefs.setBool(doneKey, true);
   }
 
   /// Handles the Taken / Snooze buttons. Works from a background isolate, so it
@@ -363,6 +325,9 @@ class NotificationService {
     );
   }
 
-  static Future<void> cancel(int id) => _plugin.cancel(id);
+  static Future<void> cancel(int id) async {
+    await _soundChannel.invokeMethod('cancel', {'id': id});
+    await _plugin.cancel(id);
+  }
   static Future<void> cancelAll() => _plugin.cancelAll();
 }

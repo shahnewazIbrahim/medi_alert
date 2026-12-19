@@ -56,7 +56,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // Doses marked from the notification buttons are saved in the background.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _reminderService.refresh();
+    if (state == AppLifecycleState.resumed) {
+      NotificationService.importTakenDoses()
+          .catchError((e) => debugPrint('Import failed: $e'))
+          .whenComplete(_reminderService.refresh);
+    }
   }
 
   void _listenToLogs() {
@@ -171,6 +175,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           notificationId: item.notificationId ?? 0,
         )
         .catchError((e) => debugPrint('Dose log failed: $e'));
+    if (item.notificationId != null) {
+      NotificationService.stopRinging(item.notificationId!)
+          .catchError((e) => debugPrint('Stop ringing failed: $e'));
+    }
     _showTakenPop();
   }
 
